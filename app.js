@@ -334,7 +334,12 @@
       catch (e) { btn.disabled = false; btn.textContent = 'Отправить'; return toast(e.message, true); }
     }
     api('feedback', payload).then(d => {
-      done(); toast(files.length && d.files && !d.telegram ? 'Сохранено, в Telegram не ушло' : 'Сообщение отправлено'); go('settings');
+      const n = files.length; done();
+      if (!n) toast('Сообщение отправлено');
+      else if (d.files == null) toast('Текст отправлен, но сервер не принял вложения: обновите развёртывание Apps Script', true);
+      else if (d.sentToTelegram < n) toast(`Вложений: ${n}, в Telegram ушло ${d.sentToTelegram}${d.error ? '. ' + d.error : ''}`, true);
+      else toast('Сообщение и вложения отправлены');
+      go('settings');
     }).catch(e => {
       if (e.auth) return logout(true);
       if (!e.net) { btn.disabled = false; btn.textContent = 'Отправить'; return toast(e.message, true); }
