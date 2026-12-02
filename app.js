@@ -34,7 +34,8 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v8';
+  const APP_VER = 'sklad-v9';
+  const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
   const role = () => { const r = String((S.user && S.user.role) || '').toLowerCase(); return r === 'админ' || r === 'кладовщик' ? r : 'повар'; };
@@ -274,23 +275,72 @@
   }
 
   function vFeedback() {
+    const files = S.fbFiles || [], ph = files.filter(f => !f.video).length, hasVid = files.some(f => f.video);
     return top('Обратная связь', true) + `<main><div class="card col">
       <label class="f">Тема<select id="fb-kind">${FB_KINDS.map(k => `<option${k === S.fbKind ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
       <label class="f">Сообщение<textarea id="fb-text" rows="6" maxlength="1000" placeholder="Например: нет штрих-кода на «Фарш куриный», артикул 123">${esc(S.fbText || '')}</textarea></label>
+      <div class="row">
+        <label class="btn sec${ph >= FB_MAX_PHOTOS ? ' off' : ''}">Фото<input type="file" id="fb-photo" accept="image/*" multiple hidden${ph >= FB_MAX_PHOTOS ? ' disabled' : ''}></label>
+        <label class="btn sec${hasVid ? ' off' : ''}">Видео<input type="file" id="fb-video" accept="video/*" hidden${hasVid ? ' disabled' : ''}></label></div>
+      ${files.length ? `<div class="fbfiles">${files.map((f, i) => `<div class="fbf">${f.video ? '<span class="fbv">▶</span>' : `<img src="${f.url}" alt="">`}
+        <small>${f.video ? 'Видео' : 'Фото'} · ${f.mb}</small><button class="x" data-act="fb-del" data-i="${i}" aria-label="Убрать">×</button></div>`).join('')}</div>` : ''}
+      <span class="muted">До ${FB_MAX_PHOTOS} фото и одно видео (до 20 МБ, лучше 5–10 секунд). Вложения уходят только при наличии связи.</span>
       <button class="btn" data-act="fb-send">Отправить</button></div></main>`;
   }
-  function sendFeedback() {
-    const text = $('#fb-text').value.trim(), kind = $('#fb-kind').value;
+  const fmtSize = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' КБ' : (n / 1048576).toFixed(1) + ' МБ';
+  const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Не удалось прочитать файл')); r.readAsDataURL(blob); });
+  /* фото сжимается до 1600 px по длинной стороне (JPEG), чтобы уходило быстро */
+  function shrinkPhoto(file) {
+    return new Promise((ok, no) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob(b => b ? ok(b) : no(new Error('Не удалось обработать фото')), 'image/jpeg', 0.8);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); no(new Error('Не удалось открыть фото')); };
+      img.src = url;
+    });
+  }
+  async function addFbFiles(list, video) {
+    S.fbFiles = S.fbFiles || [];
+    S.fbText = ($('#fb-text') || {}).value ?? S.fbText; S.fbKind = ($('#fb-kind') || {}).value || S.fbKind;
+    try {
+      for (const file of list) {
+        if (video) {
+          if (file.size > FB_MAX_VIDEO) { toast('Видео больше 20 МБ. Снимите покороче', true); continue; }
+          const type = /^video\//.test(file.type) ? file.type : 'video/mp4';
+          S.fbFiles.push({ video: true, mime: type, blob: file, mb: fmtSize(file.size), url: '' });
+        } else {
+          if (S.fbFiles.filter(f => !f.video).length >= FB_MAX_PHOTOS) { toast('Не больше ' + FB_MAX_PHOTOS + ' фото', true); break; }
+          const blob = await shrinkPhoto(file);
+          S.fbFiles.push({ video: false, mime: 'image/jpeg', blob, mb: fmtSize(blob.size), url: URL.createObjectURL(blob) });
+        }
+      }
+    } catch (e) { toast(e.message, true); }
+    render();
+  }
+  async function sendFeedback() {
+    const text = $('#fb-text').value.trim(), kind = $('#fb-kind').value, files = S.fbFiles || [];
     S.fbText = text; S.fbKind = kind;
     if (text.length < 5) return toast('Опишите проблему подробнее', true);
     const f = { id: uid(), kind, text, ver: APP_VER }, btn = $('[data-act=fb-send]'); btn.disabled = true;
-    api('feedback', f).then(() => { S.fbText = ''; toast('Сообщение отправлено'); go('settings'); })
-      .catch(e => {
-        if (e.auth) return logout(true);
-        if (!e.net) { btn.disabled = false; return toast(e.message, true); }
-        S.fbq.push(f); saveFb(); S.fbText = '';
-        toast('Нет связи: сообщение отправится позже'); go('settings');
-      });
+    const done = () => { S.fbText = ''; (S.fbFiles || []).forEach(x => x.url && URL.revokeObjectURL(x.url)); S.fbFiles = []; };
+    let payload = f;
+    if (files.length) {
+      btn.textContent = 'Загрузка…';
+      try { payload = { ...f, files: await Promise.all(files.map(async x => ({ mime: x.mime, data: await b64(x.blob) }))) }; }
+      catch (e) { btn.disabled = false; btn.textContent = 'Отправить'; return toast(e.message, true); }
+    }
+    api('feedback', payload).then(d => {
+      done(); toast(files.length && d.files && !d.telegram ? 'Сохранено, в Telegram не ушло' : 'Сообщение отправлено'); go('settings');
+    }).catch(e => {
+      if (e.auth) return logout(true);
+      if (!e.net) { btn.disabled = false; btn.textContent = 'Отправить'; return toast(e.message, true); }
+      S.fbq.push(f); saveFb(); done();
+      toast(files.length ? 'Нет связи: текст отправится позже, вложения не сохранены' : 'Нет связи: сообщение отправится позже'); go('settings');
+    });
   }
 
   /* ───────── авторизация ───────── */
@@ -753,6 +803,10 @@
       case 'settings': return go('settings');
       case 'feedback': return go('feedback');
       case 'fb-send': return sendFeedback();
+      case 'fb-del': {
+        S.fbText = $('#fb-text').value; S.fbKind = $('#fb-kind').value;
+        const x = S.fbFiles.splice(i, 1)[0]; if (x && x.url) URL.revokeObjectURL(x.url); return render();
+      }
       case 'q-del': S.queue.splice(i, 1); saveQueue(); return render();
       case 'q-retry': S.queue.forEach(d => { delete d.error; }); saveQueue();
         return syncQueue().then(r => { render(); toast(r.errors.length ? r.errors[0] : S.queue.length ? 'Нет связи' : 'Отправлено', !!r.errors.length); });
@@ -777,6 +831,7 @@
     if (t.id === 'f-cat') { S.cat = t.value; render(); }
     if (t.id === 'f-zone-f') { S.zone = t.value; render(); }
     if (t.id === 'f-nz') { S.nz = t.checked; render(); }
+    if (t.id === 'fb-photo' || t.id === 'fb-video') { const l = [...t.files]; t.value = ''; if (l.length) addFbFiles(l, t.id === 'fb-video'); }
   });
   document.addEventListener('submit', e => {
     if (e.target.id !== 'manual') return;
