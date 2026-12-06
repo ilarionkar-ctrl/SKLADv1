@@ -34,8 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v12';
-  const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
+  const APP_VER = 'sklad-v8';
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
   const role = () => { const r = String((S.user && S.user.role) || '').toLowerCase(); return r === 'админ' || r === 'кладовщик' ? r : 'повар'; };
@@ -128,19 +127,8 @@
   });
 
   /* ───────── экраны ───────── */
-  const docPills = d => (d.mode === 'move' ? `<span class="pill ${d.direction}">${DIR[d.direction]}</span>` : '<span class="pill">Инвентаризация</span>') + `<span class="pill">${esc(docZonesLabel(d))}</span>`;
+  const docPills = d => (d.mode === 'move' ? `<span class="pill ${d.direction}">${DIR[d.direction]}</span>` : '<span class="pill">Инвентаризация</span>') + `<span class="pill">${esc(d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone)}</span>`;
   const ctxHtml = d => docPills(d) + (d.mode === 'move' ? '<button class="btn sec sm" data-act="edit-type">Изменить тип</button>' : '');
-  /** Место хранения строки перемещения: своё или общее по документу. */
-  const lineZone = (l, d) => l.zone || d.zone;
-  const lineZoneTo = (l, d) => l.zoneTo || d.zoneTo || '';
-  const lineZoneLabel = (l, d) => d.direction === 'zone' ? lineZone(l, d) + ' → ' + lineZoneTo(l, d) : lineZone(l, d);
-  /** Уникальные зоны документа (для шапки и очереди). */
-  const docZonesLabel = d => {
-    if (d.mode !== 'move') return d.zone;
-    const set = [...new Set((d.lines || []).map(l => lineZoneLabel(l, d)))];
-    const base = d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone;
-    return set.length > 1 ? `Мест хранения: ${set.length}` : set.length === 1 ? set[0] : base;
-  };
   const zoneOptions = sel => '<option value="">— выберите —</option>' + S.zones.map(z => `<option value="${esc(z.name)}"${z.name === sel ? ' selected' : ''}>${esc(z.name)}</option>`).join('');
   const expectedInZone = zone => S.items.filter(i => stockOf(i.article, zone) > 0.0004).sort((a, b) => cmp(a.name, b.name));
 
@@ -169,10 +157,9 @@
     const inv = S.setup.mode === 'inventory', dir = S.setup.direction;
     return top(inv ? 'Инвентаризация' : 'Перемещение', true) + `<main><div class="card col">
       ${inv ? '' : `<div class="seg"><button class="in${dir === 'in' ? ' on' : ''}" data-act="dir" data-v="in">Производство<br>→ Склад</button><button class="out${dir === 'out' ? ' on' : ''}" data-act="dir" data-v="out">Склад<br>→ Производство</button><button class="zone zn${dir === 'zone' ? ' on' : ''}" data-act="dir" data-v="zone">Между ларями</button></div>`}
-      <label class="f">${inv ? 'Зона хранения' : dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}${inv ? '' : ' · основное'}<select id="f-zone">${zoneOptions(S.setup.zone)}</select></label>
+      <label class="f">${inv ? 'Зона хранения' : dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}<select id="f-zone">${zoneOptions(S.setup.zone)}</select></label>
       ${dir === 'zone' ? `<label class="f">В ларь (куда)<select id="f-zone2">${zoneOptions(S.setup.zoneTo)}</select></label>` : ''}
       <div id="zone-owner" class="muted"></div>
-      ${inv ? '' : '<div class="muted">Это место по умолчанию. Для каждой позиции его можно поменять при добавлении, так один документ разнесёт продукт по нескольким местам.</div>'}
       ${inv ? `<label class="chk"><input type="checkbox" id="f-apply"${S.setup.apply ? ' checked' : ''}> Скорректировать остатки по факту</label>
         <div class="muted">Если включено, после отправки остаток в этой зоне станет равен подсчитанному. Если выключено — документ только фиксируется в журнале и Excel.</div>` : ''}
       ${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}
@@ -199,7 +186,7 @@
     const d = S.doc, inv = d.mode === 'inventory';
     const list = d.lines.map((l, i) => {
       const it = itemBy(l.article) || { name: l.article, unit: '' };
-      return `<div class="li"><div class="n"><b>${esc(it.name)}</b><span class="muted">${esc(l.article)} · ${fmtDate(l.at)}</span>${d.mode === 'move' ? `<span class="lz">${esc(lineZoneLabel(l, d))}</span>` : ''}</div>
+      return `<div class="li"><div class="n"><b>${esc(it.name)}</b><span class="muted">${esc(l.article)} · ${fmtDate(l.at)}</span></div>
         <div class="q" data-act="edit-line" data-i="${i}">${fmtQty(l.qty)} ${esc(it.unit)}</div>
         <button class="x" data-act="del-line" data-i="${i}" aria-label="Удалить">×</button></div>`;
     }).join('') || '<div class="muted">Позиций пока нет</div>';
@@ -272,7 +259,7 @@
   function vSettings() {
     const bad = S.queue.some(x => x.error), u = S.user;
     const queue = S.queue.map((d, i) => `<div class="li"><div class="n"><b>${d.type === 'move' ? 'Перемещение' : 'Инвентаризация'} · ${d.lines.length} поз.</b>
-      <span class="muted">${fmtDate(d.created)} · ${esc(docZonesLabel(Object.assign({ mode: d.type }, d)))}${d.error ? `<br><span class="err">${esc(d.error)}</span>` : ''}</span></div>
+      <span class="muted">${fmtDate(d.created)} · ${esc(d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone)}${d.error ? `<br><span class="err">${esc(d.error)}</span>` : ''}</span></div>
       ${d.error ? `<button class="btn sm danger" data-act="q-del" data-i="${i}">Удалить</button>` : ''}</div>`).join('');
     return top('Настройки', true) + `<main>
       <div class="card col"><b>Очередь отправки</b>${queue || '<span class="muted">Пусто</span>'}
@@ -287,77 +274,23 @@
   }
 
   function vFeedback() {
-    const files = S.fbFiles || [], ph = files.filter(f => !f.video).length, hasVid = files.some(f => f.video);
     return top('Обратная связь', true) + `<main><div class="card col">
       <label class="f">Тема<select id="fb-kind">${FB_KINDS.map(k => `<option${k === S.fbKind ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
       <label class="f">Сообщение<textarea id="fb-text" rows="6" maxlength="1000" placeholder="Например: нет штрих-кода на «Фарш куриный», артикул 123">${esc(S.fbText || '')}</textarea></label>
-      <div class="row">
-        <label class="btn sec${ph >= FB_MAX_PHOTOS ? ' off' : ''}">Фото<input type="file" id="fb-photo" accept="image/*" multiple hidden${ph >= FB_MAX_PHOTOS ? ' disabled' : ''}></label>
-        <label class="btn sec${hasVid ? ' off' : ''}">Видео<input type="file" id="fb-video" accept="video/*" hidden${hasVid ? ' disabled' : ''}></label></div>
-      ${files.length ? `<div class="fbfiles">${files.map((f, i) => `<div class="fbf">${f.video ? '<span class="fbv">▶</span>' : `<img src="${f.url}" alt="">`}
-        <small>${f.video ? 'Видео' : 'Фото'} · ${f.mb}</small><button class="x" data-act="fb-del" data-i="${i}" aria-label="Убрать">×</button></div>`).join('')}</div>` : ''}
-      <span class="muted">До ${FB_MAX_PHOTOS} фото и одно видео (до 20 МБ, лучше 5–10 секунд). Вложения уходят только при наличии связи.</span>
       <button class="btn" data-act="fb-send">Отправить</button></div></main>`;
   }
-  const fmtSize = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' КБ' : (n / 1048576).toFixed(1) + ' МБ';
-  const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Не удалось прочитать файл')); r.readAsDataURL(blob); });
-  /* фото сжимается до 1600 px по длинной стороне (JPEG), чтобы уходило быстро */
-  function shrinkPhoto(file) {
-    return new Promise((ok, no) => {
-      const url = URL.createObjectURL(file), img = new Image();
-      img.onload = () => {
-        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
-        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-        c.toBlob(b => b ? ok(b) : no(new Error('Не удалось обработать фото')), 'image/jpeg', 0.8);
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); no(new Error('Не удалось открыть фото')); };
-      img.src = url;
-    });
-  }
-  async function addFbFiles(list, video) {
-    S.fbFiles = S.fbFiles || [];
-    S.fbText = ($('#fb-text') || {}).value ?? S.fbText; S.fbKind = ($('#fb-kind') || {}).value || S.fbKind;
-    try {
-      for (const file of list) {
-        if (video) {
-          if (file.size > FB_MAX_VIDEO) { toast('Видео больше 20 МБ. Снимите покороче', true); continue; }
-          const type = /^video\//.test(file.type) ? file.type : 'video/mp4';
-          S.fbFiles.push({ video: true, mime: type, blob: file, mb: fmtSize(file.size), url: '' });
-        } else {
-          if (S.fbFiles.filter(f => !f.video).length >= FB_MAX_PHOTOS) { toast('Не больше ' + FB_MAX_PHOTOS + ' фото', true); break; }
-          const blob = await shrinkPhoto(file);
-          S.fbFiles.push({ video: false, mime: 'image/jpeg', blob, mb: fmtSize(blob.size), url: URL.createObjectURL(blob) });
-        }
-      }
-    } catch (e) { toast(e.message, true); }
-    render();
-  }
-  async function sendFeedback() {
-    const text = $('#fb-text').value.trim(), kind = $('#fb-kind').value, files = S.fbFiles || [];
+  function sendFeedback() {
+    const text = $('#fb-text').value.trim(), kind = $('#fb-kind').value;
     S.fbText = text; S.fbKind = kind;
     if (text.length < 5) return toast('Опишите проблему подробнее', true);
     const f = { id: uid(), kind, text, ver: APP_VER }, btn = $('[data-act=fb-send]'); btn.disabled = true;
-    const done = () => { S.fbText = ''; (S.fbFiles || []).forEach(x => x.url && URL.revokeObjectURL(x.url)); S.fbFiles = []; };
-    let payload = f;
-    if (files.length) {
-      btn.textContent = 'Загрузка…';
-      try { payload = { ...f, files: await Promise.all(files.map(async x => ({ mime: x.mime, data: await b64(x.blob) }))) }; }
-      catch (e) { btn.disabled = false; btn.textContent = 'Отправить'; return toast(e.message, true); }
-    }
-    api('feedback', payload).then(d => {
-      const n = files.length; done();
-      if (!n) toast('Сообщение отправлено');
-      else if (d.files == null) toast('Текст отправлен, но сервер не принял вложения: обновите развёртывание Apps Script', true);
-      else if (d.sentToTelegram < n) toast(`Вложений: ${n}, в Telegram ушло ${d.sentToTelegram}${d.error ? '. ' + d.error : ''}`, true);
-      else toast('Сообщение и вложения отправлены');
-      go('settings');
-    }).catch(e => {
-      if (e.auth) return logout(true);
-      if (!e.net) { btn.disabled = false; btn.textContent = 'Отправить'; return toast(e.message, true); }
-      S.fbq.push(f); saveFb(); done();
-      toast(files.length ? 'Нет связи: текст отправится позже, вложения не сохранены' : 'Нет связи: сообщение отправится позже'); go('settings');
-    });
+    api('feedback', f).then(() => { S.fbText = ''; toast('Сообщение отправлено'); go('settings'); })
+      .catch(e => {
+        if (e.auth) return logout(true);
+        if (!e.net) { btn.disabled = false; return toast(e.message, true); }
+        S.fbq.push(f); saveFb(); S.fbText = '';
+        toast('Нет связи: сообщение отправится позже'); go('settings');
+      });
   }
 
   /* ───────── авторизация ───────── */
@@ -595,39 +528,23 @@
   function lineForm(item, presetQty, editIdx) {
     pauseScan();
     const d = S.doc, inv = d.mode === 'inventory';
-    const ex = editIdx != null ? d.lines[editIdx] : null, between = d.direction === 'zone';
-    const zFrom = ex ? lineZone(ex, d) : (d.lastZone || d.zone), zTo = ex ? lineZoneTo(ex, d) : (d.lastZoneTo || d.zoneTo || '');
-    const noteOf = z => { const v = `${fmtQty(stockOf(item.article, z))} ${esc(item.unit)}`; return inv ? ` · по учёту в зоне: ${v}` : d.direction !== 'in' ? ` · в зоне: ${v}` : ''; };
-    const note = noteOf(inv ? d.zone : zFrom);
+    const inZone = `${fmtQty(stockOf(item.article, d.zone))} ${esc(item.unit)}`;
+    const note = inv ? ` · по учёту в зоне: ${inZone}` : d.direction !== 'in' ? ` · в зоне: ${inZone}` : '';
     const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', ',', '⌫', '+']
       .map(k => `<button data-k="${k}"${/[÷×−+]/.test(k) ? ' class="op"' : ''}>${k}</button>`).join('');
-    const o = overlay(`<h2>${esc(item.name)}</h2><div class="muted" id="l-note">${esc(item.article)}${note}</div>
-      ${inv ? '' : `<label class="f">${between ? 'Из ларя (откуда)' : d.direction === 'in' ? 'Место хранения (куда)' : 'Место хранения (откуда)'}<select id="l-zone">${zoneOptions(zFrom)}</select></label>`}
-      ${!inv && between ? `<label class="f">В ларь (куда)<select id="l-zone2">${zoneOptions(zTo)}</select></label>` : ''}
+    const o = overlay(`<h2>${esc(item.name)}</h2><div class="muted">${esc(item.article)}${note}</div>
       <label class="f">${inv ? 'Фактическое количество' : 'Масса / количество'}, ${esc(item.unit)}<input type="text" id="l-qty" inputmode="decimal" autocomplete="off" value="${presetQty != null ? fmtQty(presetQty) : ''}" placeholder="0"></label>
       <div id="l-hint" class="muted"></div>
       <div class="keys" id="keys" hidden>${keys}<button data-k="C" class="op">C</button><button data-k="=" class="eq" style="grid-column:span 3">=</button></div>
       <button class="btn sec" data-l="calc">Калькулятор</button>
       <button class="btn" data-l="ok">${editIdx != null ? 'Сохранить' : 'Добавить в документ'}</button><button class="btn danger" data-l="cancel">Отмена</button>`);
     const inp = $('#l-qty'), hint = $('#l-hint');
-    const zsel = $('#l-zone'); if (zsel) zsel.onchange = () => { $('#l-note').innerHTML = esc(item.article) + noteOf(zsel.value); };
     if (presetQty == null) setTimeout(() => inp.focus(), 60);
     const commit = () => {
       const v = evalExpr(inp.value);
       if (!isFinite(v) || (inv ? v < 0 : v <= 0)) { hint.innerHTML = `<span class="err">Введите ${inv ? 'число 0 или больше' : 'число больше нуля'}</span>`; return; }
       if (item.unit === 'шт' && !Number.isInteger(v)) { hint.innerHTML = '<span class="err">Штуки — целое число</span>'; return; }
-      let z = d.zone, z2 = '';
-      if (!inv) {
-        z = $('#l-zone').value; z2 = between ? $('#l-zone2').value : '';
-        if (!z) { hint.innerHTML = '<span class="err">Выберите место хранения</span>'; return; }
-        if (between && !z2) { hint.innerHTML = '<span class="err">Выберите ларь, куда перемещаем</span>'; return; }
-        if (between && z2 === z) { hint.innerHTML = '<span class="err">Ларь-источник и ларь-получатель должны различаться</span>'; return; }
-        d.lastZone = z; d.lastZoneTo = z2;
-      }
-      /* свои зоны хранятся в строке только если отличаются от общих по документу */
-      const own = inv ? {} : { zone: z !== d.zone ? z : undefined, zoneTo: between && z2 !== d.zoneTo ? z2 : undefined };
-      if (editIdx != null) Object.assign(d.lines[editIdx], { qty: v }, own);
-      else d.lines.push({ article: item.article, qty: v, at: Date.now(), ...own });
+      if (editIdx != null) d.lines[editIdx].qty = v; else d.lines.push({ article: item.article, qty: v, at: Date.now() });
       saveDraft(); closeOverlay();
       if (S.screen === 'doc') return render();
       const b = $('#docbtn'); if (b) b.textContent = `Документ (${d.lines.length})`;
@@ -697,7 +614,7 @@
         const t = new Date(), zone = translit(d.zone).replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
         download(buildInventoryXlsx(d, lines, surname),`Inventarizatsiya_${zone}_${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}.xlsx`);
       }
-      S.queue.push({ docId: d.id, type: d.mode, direction: d.direction, zone: d.zone, zoneTo: d.zoneTo || '', apply: !!d.apply, surname, created: Date.now(), lines: lines.map(l => ({ article: l.article, qty: l.qty, ...(l.zone ? { zone: l.zone } : {}), ...(l.zoneTo ? { zoneTo: l.zoneTo } : {}) })) });
+      S.queue.push({ docId: d.id, type: d.mode, direction: d.direction, zone: d.zone, zoneTo: d.zoneTo || '', apply: !!d.apply, surname, created: Date.now(), lines: lines.map(l => ({ article: l.article, qty: l.qty })) });
       saveQueue(); S.doc = null; saveDraft(); go('menu'); toast('Отправляем…');
       syncQueue().then(r => {
         if (S.screen === 'menu') render();
@@ -708,11 +625,7 @@
       });
     };
     const finish = lines => askSurname().then(s => { if (s) submit(lines, s); });
-    if (d.mode !== 'inventory') {
-      const bad = d.lines.find(l => !lineZone(l, d) || (d.direction === 'zone' && (!lineZoneTo(l, d) || lineZoneTo(l, d) === lineZone(l, d))));
-      if (bad) return toast(`«${(itemBy(bad.article) || { name: bad.article }).name}»: проверьте место хранения (нажмите на количество)`, true);
-      return finish(d.lines);
-    }
+    if (d.mode !== 'inventory') return finish(d.lines);
     const counted = new Set(d.lines.map(l => l.article));
     const left = expectedInZone(d.zone).filter(i => !counted.has(i.article));
     if (!left.length) return finish(d.lines);
@@ -840,10 +753,6 @@
       case 'settings': return go('settings');
       case 'feedback': return go('feedback');
       case 'fb-send': return sendFeedback();
-      case 'fb-del': {
-        S.fbText = $('#fb-text').value; S.fbKind = $('#fb-kind').value;
-        const x = S.fbFiles.splice(i, 1)[0]; if (x && x.url) URL.revokeObjectURL(x.url); return render();
-      }
       case 'q-del': S.queue.splice(i, 1); saveQueue(); return render();
       case 'q-retry': S.queue.forEach(d => { delete d.error; }); saveQueue();
         return syncQueue().then(r => { render(); toast(r.errors.length ? r.errors[0] : S.queue.length ? 'Нет связи' : 'Отправлено', !!r.errors.length); });
@@ -868,7 +777,6 @@
     if (t.id === 'f-cat') { S.cat = t.value; render(); }
     if (t.id === 'f-zone-f') { S.zone = t.value; render(); }
     if (t.id === 'f-nz') { S.nz = t.checked; render(); }
-    if (t.id === 'fb-photo' || t.id === 'fb-video') { const l = [...t.files]; t.value = ''; if (l.length) addFbFiles(l, t.id === 'fb-video'); }
   });
   document.addEventListener('submit', e => {
     if (e.target.id !== 'manual') return;
