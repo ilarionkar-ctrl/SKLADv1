@@ -34,7 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v9';
+  const APP_VER = 'sklad-v12';
   const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
@@ -128,8 +128,19 @@
   });
 
   /* ───────── экраны ───────── */
-  const docPills = d => (d.mode === 'move' ? `<span class="pill ${d.direction}">${DIR[d.direction]}</span>` : '<span class="pill">Инвентаризация</span>') + `<span class="pill">${esc(d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone)}</span>`;
+  const docPills = d => (d.mode === 'move' ? `<span class="pill ${d.direction}">${DIR[d.direction]}</span>` : '<span class="pill">Инвентаризация</span>') + `<span class="pill">${esc(docZonesLabel(d))}</span>`;
   const ctxHtml = d => docPills(d) + (d.mode === 'move' ? '<button class="btn sec sm" data-act="edit-type">Изменить тип</button>' : '');
+  /** Место хранения строки перемещения: своё или общее по документу. */
+  const lineZone = (l, d) => l.zone || d.zone;
+  const lineZoneTo = (l, d) => l.zoneTo || d.zoneTo || '';
+  const lineZoneLabel = (l, d) => d.direction === 'zone' ? lineZone(l, d) + ' → ' + lineZoneTo(l, d) : lineZone(l, d);
+  /** Уникальные зоны документа (для шапки и очереди). */
+  const docZonesLabel = d => {
+    if (d.mode !== 'move') return d.zone;
+    const set = [...new Set((d.lines || []).map(l => lineZoneLabel(l, d)))];
+    const base = d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone;
+    return set.length > 1 ? `Мест хранения: ${set.length}` : set.length === 1 ? set[0] : base;
+  };
   const zoneOptions = sel => '<option value="">— выберите —</option>' + S.zones.map(z => `<option value="${esc(z.name)}"${z.name === sel ? ' selected' : ''}>${esc(z.name)}</option>`).join('');
   const expectedInZone = zone => S.items.filter(i => stockOf(i.article, zone) > 0.0004).sort((a, b) => cmp(a.name, b.name));
 
@@ -158,9 +169,10 @@
     const inv = S.setup.mode === 'inventory', dir = S.setup.direction;
     return top(inv ? 'Инвентаризация' : 'Перемещение', true) + `<main><div class="card col">
       ${inv ? '' : `<div class="seg"><button class="in${dir === 'in' ? ' on' : ''}" data-act="dir" data-v="in">Производство<br>→ Склад</button><button class="out${dir === 'out' ? ' on' : ''}" data-act="dir" data-v="out">Склад<br>→ Производство</button><button class="zone zn${dir === 'zone' ? ' on' : ''}" data-act="dir" data-v="zone">Между ларями</button></div>`}
-      <label class="f">${inv ? 'Зона хранения' : dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}<select id="f-zone">${zoneOptions(S.setup.zone)}</select></label>
+      <label class="f">${inv ? 'Зона хранения' : dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}${inv ? '' : ' · основное'}<select id="f-zone">${zoneOptions(S.setup.zone)}</select></label>
       ${dir === 'zone' ? `<label class="f">В ларь (куда)<select id="f-zone2">${zoneOptions(S.setup.zoneTo)}</select></label>` : ''}
       <div id="zone-owner" class="muted"></div>
+      ${inv ? '' : '<div class="muted">Это место по умолчанию. Для каждой позиции его можно поменять при добавлении, так один документ разнесёт продукт по нескольким местам.</div>'}
       ${inv ? `<label class="chk"><input type="checkbox" id="f-apply"${S.setup.apply ? ' checked' : ''}> Скорректировать остатки по факту</label>
         <div class="muted">Если включено, после отправки остаток в этой зоне станет равен подсчитанному. Если выключено — документ только фиксируется в журнале и Excel.</div>` : ''}
       ${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}
@@ -187,7 +199,7 @@
     const d = S.doc, inv = d.mode === 'inventory';
     const list = d.lines.map((l, i) => {
       const it = itemBy(l.article) || { name: l.article, unit: '' };
-      return `<div class="li"><div class="n"><b>${esc(it.name)}</b><span class="muted">${esc(l.article)} · ${fmtDate(l.at)}</span></div>
+      return `<div class="li"><div class="n"><b>${esc(it.name)}</b><span class="muted">${esc(l.article)} · ${fmtDate(l.at)}</span>${d.mode === 'move' ? `<span class="lz">${esc(lineZoneLabel(l, d))}</span>` : ''}</div>
         <div class="q" data-act="edit-line" data-i="${i}">${fmtQty(l.qty)} ${esc(it.unit)}</div>
         <button class="x" data-act="del-line" data-i="${i}" aria-label="Удалить">×</button></div>`;
     }).join('') || '<div class="muted">Позиций пока нет</div>';
@@ -260,7 +272,7 @@
   function vSettings() {
     const bad = S.queue.some(x => x.error), u = S.user;
     const queue = S.queue.map((d, i) => `<div class="li"><div class="n"><b>${d.type === 'move' ? 'Перемещение' : 'Инвентаризация'} · ${d.lines.length} поз.</b>
-      <span class="muted">${fmtDate(d.created)} · ${esc(d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone)}${d.error ? `<br><span class="err">${esc(d.error)}</span>` : ''}</span></div>
+      <span class="muted">${fmtDate(d.created)} · ${esc(docZonesLabel(Object.assign({ mode: d.type }, d)))}${d.error ? `<br><span class="err">${esc(d.error)}</span>` : ''}</span></div>
       ${d.error ? `<button class="btn sm danger" data-act="q-del" data-i="${i}">Удалить</button>` : ''}</div>`).join('');
     return top('Настройки', true) + `<main>
       <div class="card col"><b>Очередь отправки</b>${queue || '<span class="muted">Пусто</span>'}
@@ -583,23 +595,39 @@
   function lineForm(item, presetQty, editIdx) {
     pauseScan();
     const d = S.doc, inv = d.mode === 'inventory';
-    const inZone = `${fmtQty(stockOf(item.article, d.zone))} ${esc(item.unit)}`;
-    const note = inv ? ` · по учёту в зоне: ${inZone}` : d.direction !== 'in' ? ` · в зоне: ${inZone}` : '';
+    const ex = editIdx != null ? d.lines[editIdx] : null, between = d.direction === 'zone';
+    const zFrom = ex ? lineZone(ex, d) : (d.lastZone || d.zone), zTo = ex ? lineZoneTo(ex, d) : (d.lastZoneTo || d.zoneTo || '');
+    const noteOf = z => { const v = `${fmtQty(stockOf(item.article, z))} ${esc(item.unit)}`; return inv ? ` · по учёту в зоне: ${v}` : d.direction !== 'in' ? ` · в зоне: ${v}` : ''; };
+    const note = noteOf(inv ? d.zone : zFrom);
     const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', ',', '⌫', '+']
       .map(k => `<button data-k="${k}"${/[÷×−+]/.test(k) ? ' class="op"' : ''}>${k}</button>`).join('');
-    const o = overlay(`<h2>${esc(item.name)}</h2><div class="muted">${esc(item.article)}${note}</div>
+    const o = overlay(`<h2>${esc(item.name)}</h2><div class="muted" id="l-note">${esc(item.article)}${note}</div>
+      ${inv ? '' : `<label class="f">${between ? 'Из ларя (откуда)' : d.direction === 'in' ? 'Место хранения (куда)' : 'Место хранения (откуда)'}<select id="l-zone">${zoneOptions(zFrom)}</select></label>`}
+      ${!inv && between ? `<label class="f">В ларь (куда)<select id="l-zone2">${zoneOptions(zTo)}</select></label>` : ''}
       <label class="f">${inv ? 'Фактическое количество' : 'Масса / количество'}, ${esc(item.unit)}<input type="text" id="l-qty" inputmode="decimal" autocomplete="off" value="${presetQty != null ? fmtQty(presetQty) : ''}" placeholder="0"></label>
       <div id="l-hint" class="muted"></div>
       <div class="keys" id="keys" hidden>${keys}<button data-k="C" class="op">C</button><button data-k="=" class="eq" style="grid-column:span 3">=</button></div>
       <button class="btn sec" data-l="calc">Калькулятор</button>
       <button class="btn" data-l="ok">${editIdx != null ? 'Сохранить' : 'Добавить в документ'}</button><button class="btn danger" data-l="cancel">Отмена</button>`);
     const inp = $('#l-qty'), hint = $('#l-hint');
+    const zsel = $('#l-zone'); if (zsel) zsel.onchange = () => { $('#l-note').innerHTML = esc(item.article) + noteOf(zsel.value); };
     if (presetQty == null) setTimeout(() => inp.focus(), 60);
     const commit = () => {
       const v = evalExpr(inp.value);
       if (!isFinite(v) || (inv ? v < 0 : v <= 0)) { hint.innerHTML = `<span class="err">Введите ${inv ? 'число 0 или больше' : 'число больше нуля'}</span>`; return; }
       if (item.unit === 'шт' && !Number.isInteger(v)) { hint.innerHTML = '<span class="err">Штуки — целое число</span>'; return; }
-      if (editIdx != null) d.lines[editIdx].qty = v; else d.lines.push({ article: item.article, qty: v, at: Date.now() });
+      let z = d.zone, z2 = '';
+      if (!inv) {
+        z = $('#l-zone').value; z2 = between ? $('#l-zone2').value : '';
+        if (!z) { hint.innerHTML = '<span class="err">Выберите место хранения</span>'; return; }
+        if (between && !z2) { hint.innerHTML = '<span class="err">Выберите ларь, куда перемещаем</span>'; return; }
+        if (between && z2 === z) { hint.innerHTML = '<span class="err">Ларь-источник и ларь-получатель должны различаться</span>'; return; }
+        d.lastZone = z; d.lastZoneTo = z2;
+      }
+      /* свои зоны хранятся в строке только если отличаются от общих по документу */
+      const own = inv ? {} : { zone: z !== d.zone ? z : undefined, zoneTo: between && z2 !== d.zoneTo ? z2 : undefined };
+      if (editIdx != null) Object.assign(d.lines[editIdx], { qty: v }, own);
+      else d.lines.push({ article: item.article, qty: v, at: Date.now(), ...own });
       saveDraft(); closeOverlay();
       if (S.screen === 'doc') return render();
       const b = $('#docbtn'); if (b) b.textContent = `Документ (${d.lines.length})`;
@@ -669,7 +697,7 @@
         const t = new Date(), zone = translit(d.zone).replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
         download(buildInventoryXlsx(d, lines, surname),`Inventarizatsiya_${zone}_${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}_${pad(t.getHours())}${pad(t.getMinutes())}.xlsx`);
       }
-      S.queue.push({ docId: d.id, type: d.mode, direction: d.direction, zone: d.zone, zoneTo: d.zoneTo || '', apply: !!d.apply, surname, created: Date.now(), lines: lines.map(l => ({ article: l.article, qty: l.qty })) });
+      S.queue.push({ docId: d.id, type: d.mode, direction: d.direction, zone: d.zone, zoneTo: d.zoneTo || '', apply: !!d.apply, surname, created: Date.now(), lines: lines.map(l => ({ article: l.article, qty: l.qty, ...(l.zone ? { zone: l.zone } : {}), ...(l.zoneTo ? { zoneTo: l.zoneTo } : {}) })) });
       saveQueue(); S.doc = null; saveDraft(); go('menu'); toast('Отправляем…');
       syncQueue().then(r => {
         if (S.screen === 'menu') render();
@@ -680,7 +708,11 @@
       });
     };
     const finish = lines => askSurname().then(s => { if (s) submit(lines, s); });
-    if (d.mode !== 'inventory') return finish(d.lines);
+    if (d.mode !== 'inventory') {
+      const bad = d.lines.find(l => !lineZone(l, d) || (d.direction === 'zone' && (!lineZoneTo(l, d) || lineZoneTo(l, d) === lineZone(l, d))));
+      if (bad) return toast(`«${(itemBy(bad.article) || { name: bad.article }).name}»: проверьте место хранения (нажмите на количество)`, true);
+      return finish(d.lines);
+    }
     const counted = new Set(d.lines.map(l => l.article));
     const left = expectedInZone(d.zone).filter(i => !counted.has(i.article));
     if (!left.length) return finish(d.lines);
