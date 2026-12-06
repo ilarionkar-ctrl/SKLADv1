@@ -102,13 +102,5 @@ input:focus,select:focus{outline:0;border-color:var(--brand)}
 .fbf .x{position:absolute;top:-8px;right:-8px;width:30px;height:30px;border-radius:99px;border:0;background:var(--bad);color:#fff;font-size:20px;line-height:1;cursor:pointer}
 
 .li .lz{display:block;margin-top:4px;padding:2px 8px;border-radius:99px;background:var(--line);color:var(--ink);font-size:13px;font-weight:600;width:fit-content}
-
-/* Текущий ларь: переключение в шапке, не в окне массы. */
-.zone-switch.btn{width:100%;justify-content:space-between;text-align:left;min-height:54px;padding:7px 12px}
-.zone-switch span:first-child{min-width:0;flex:1;overflow-wrap:anywhere}
-.zone-switch small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
-.zone-switch b{display:block;font-size:16px}
-.zone-arrow{font-size:23px;flex:none}
-.zone-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.zone-list .btn{min-height:54px;padding:8px;font-size:16px;overflow-wrap:anywhere}
-.li button.lz{border:0;cursor:pointer;text-align:left;min-height:44px;max-width:100%;overflow-wrap:anywhere}
+.pill.zsw{cursor:pointer;background:var(--brand);color:var(--brand-ink);border-color:var(--brand);font-family:inherit}
+.lzone{display:inline-block;width:fit-content;padding:4px 12px;border-radius:99px;background:var(--line);color:var(--ink);font-weight:650;font-size:14px}
