@@ -34,7 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v13';
+  const APP_VER = 'sklad-v16';
   const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
@@ -145,6 +145,9 @@
     const base = d.direction === 'zone' ? d.zone + ' → ' + d.zoneTo : d.zone;
     return set.length > 1 ? `Мест хранения: ${set.length}` : set.length === 1 ? set[0] : base;
   };
+  /** Выбор ларя из списка (как раньше). */
+  const zoneField = (id, sel) => `<select id="${id}">${zoneOptions(sel)}</select>`;
+  const readZone = id => { const el = $('#' + id); return el ? el.value : ''; };
   const zoneOptions = sel => '<option value="">— выберите —</option>' + S.zones.map(z => `<option value="${esc(z.name)}"${z.name === sel ? ' selected' : ''}>${esc(z.name)}</option>`).join('');
   const expectedInZone = zone => S.items.filter(i => stockOf(i.article, zone) > 0.0004).sort((a, b) => cmp(a.name, b.name));
 
@@ -159,7 +162,7 @@
   function vMenu() {
     const q = S.queue.length, d = S.doc;
     return top('Склад · ' + (S.user ? S.user.name : '')) + `<main><div class="tiles">
-      <button class="tile t1" data-act="start-move">Сканировать QR<small>Перемещение полуфабрикатов</small></button>
+      <button class="tile t1" data-act="start-move">Перемещение<small>Полуфабрикаты между производством и складом</small></button>
       ${isKeeper() ? '<button class="tile t2" data-act="start-inv">Инвентаризация<small>Подсчёт и Excel</small></button>' : ''}
       <button class="tile t3" data-act="stock">Остатки<small>${S.synced ? 'обновлено ' + fmtDate(S.synced) : 'нет данных'}</small></button>
       ${isKeeper() ? '<button class="tile t5" data-act="qr">QR-коды<small>Привязка и печать</small></button>' : ''}
@@ -173,14 +176,14 @@
     const inv = S.setup.mode === 'inventory', dir = S.setup.direction;
     return top(inv ? 'Инвентаризация' : 'Перемещение', true) + `<main><div class="card col">
       ${inv ? '' : `<div class="seg"><button class="in${dir === 'in' ? ' on' : ''}" data-act="dir" data-v="in">Производство<br>→ Склад</button><button class="out${dir === 'out' ? ' on' : ''}" data-act="dir" data-v="out">Склад<br>→ Производство</button><button class="zone zn${dir === 'zone' ? ' on' : ''}" data-act="dir" data-v="zone">Между ларями</button></div>`}
-      <label class="f">${inv ? 'Зона хранения' : dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}${inv ? '' : ' · основное'}<select id="f-zone">${zoneOptions(S.setup.zone)}</select></label>
-      ${dir === 'zone' ? `<label class="f">В ларь (куда)<select id="f-zone2">${zoneOptions(S.setup.zoneTo)}</select></label>` : ''}
+      <label class="f">${inv ? 'Зона хранения' : dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}${inv ? '' : ' · основное'}${zoneField('f-zone', S.setup.zone)}</label>
+      ${dir === 'zone' ? `<label class="f">В ларь (куда)${zoneField('f-zone2', S.setup.zoneTo)}</label>` : ''}
       <div id="zone-owner" class="muted"></div>
       ${inv ? '' : '<div class="muted">Это место по умолчанию. Для каждой позиции его можно поменять при добавлении, так один документ разнесёт продукт по нескольким местам.</div>'}
       ${inv ? `<label class="chk"><input type="checkbox" id="f-apply"${S.setup.apply ? ' checked' : ''}> Скорректировать остатки по факту</label>
         <div class="muted">Если включено, после отправки остаток в этой зоне станет равен подсчитанному. Если выключено — документ только фиксируется в журнале и Excel.</div>` : ''}
       ${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}
-      <button class="btn" data-act="begin">Начать сканирование</button></div></main>`;
+      <button class="btn" data-act="begin">Выбрать товар</button></div></main>`;
   }
 
   function vScan() {
@@ -743,15 +746,15 @@
     const st = { from: curZone(d), to: curZoneTo(d) };
     const draw = err => {
       const o = overlay(`<h2>Продолжить для другого ларя</h2>
-        <label class="f">Из ларя (откуда)<select id="sw-from">${zoneOptions(st.from)}</select></label>
-        <label class="f">В ларь (куда)<select id="sw-to">${zoneOptions(st.to)}</select></label>
+        <label class="f">Из ларя (откуда)${zoneField('sw-from', st.from)}</label>
+        <label class="f">В ларь (куда)${zoneField('sw-to', st.to)}</label>
         ${err ? `<div class="err">${esc(err)}</div>` : ''}
         <button class="btn" data-z="ok">Продолжить</button><button class="btn danger" data-z="x">Отмена</button>`);
       o.onclick = e => {
         const b = e.target.closest('[data-z]'); if (!b) return;
         if (b.dataset.z === 'x') return close();
-        st.from = $('#sw-from').value; st.to = $('#sw-to').value;
-        if (!st.from || !st.to) return draw('Выберите оба ларя');
+        st.from = readZone('sw-from') || ''; st.to = readZone('sw-to') || '';
+        if (!st.from || !st.to) return draw('Выберите оба ларя из подсказок');
         if (st.from === st.to) return draw('Ларь-источник и ларь-получатель должны различаться');
         d.curZone = st.from; d.curZoneTo = st.to; apply();
       };
@@ -764,7 +767,7 @@
     const d = S.doc; if (!d || d.mode !== 'move') return;
     pauseScan();
     const ed = { direction: d.direction, zone: d.zone, zoneTo: d.zoneTo || '' };
-    const sync = () => { const a = $('#e-zone'), b = $('#e-zone2'); if (a) ed.zone = a.value; if (b) ed.zoneTo = b.value; };
+    const sync = () => { const a = $('#e-zone'), b = $('#e-zone2'); if (a) ed.zone = readZone('e-zone') || ''; if (b) ed.zoneTo = readZone('e-zone2') || ''; };
     const done = changed => {
       closeOverlay();
       if (S.screen === 'doc') return render();
@@ -775,8 +778,8 @@
       const dir = ed.direction;
       const o = overlay(`<h2>Тип перемещения</h2>
         <div class="seg"><button class="in${dir === 'in' ? ' on' : ''}" data-e="in">Производство<br>→ Склад</button><button class="out${dir === 'out' ? ' on' : ''}" data-e="out">Склад<br>→ Производство</button><button class="zone zn${dir === 'zone' ? ' on' : ''}" data-e="zone">Между ларями</button></div>
-        <label class="f">${dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}<select id="e-zone">${zoneOptions(ed.zone)}</select></label>
-        ${dir === 'zone' ? `<label class="f">В ларь (куда)<select id="e-zone2">${zoneOptions(ed.zoneTo)}</select></label>` : ''}
+        <label class="f">${dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}${zoneField('e-zone', ed.zone)}</label>
+        ${dir === 'zone' ? `<label class="f">В ларь (куда)${zoneField('e-zone2', ed.zoneTo)}</label>` : ''}
         <div class="muted">Уже добавленные позиции (${d.lines.length}) сохранятся.</div>
         <div class="err">${esc(err || '')}</div>
         <button class="btn" data-e="save">Применить</button><button class="btn danger" data-e="cancel">Отмена</button>`);
@@ -798,9 +801,12 @@
 
   function beginDoc() {
     const st = S.setup, ap = $('#f-apply');
-    st.zone = $('#f-zone').value; if (ap) st.apply = ap.checked;
+    const zv = readZone('f-zone'); if (zv === null) { S.err = 'Такого места хранения нет: выберите из подсказок'; return render(); }
+    st.zone = zv; if (ap) st.apply = ap.checked;
     const z2 = $('#f-zone2'), tr = st.mode === 'move' && st.direction === 'zone';
-    st.zoneTo = tr && z2 ? z2.value : '';
+    const zt = tr && z2 ? readZone('f-zone2') : '';
+    if (zt === null) { S.err = 'Такого ларя нет: выберите из подсказок'; return render(); }
+    st.zoneTo = zt;
     if (!st.zone) { S.err = tr ? 'Выберите ларь, откуда перемещаем' : 'Выберите место хранения'; return render(); }
     if (tr && !st.zoneTo) { S.err = 'Выберите ларь, куда перемещаем'; return render(); }
     if (tr && st.zoneTo === st.zone) { S.err = 'Ларь-источник и ларь-получатель должны различаться'; return render(); }
@@ -858,7 +864,7 @@
       case 'start-move': S.setup = { mode: 'move', direction: 'in', zone: '' }; return go('setup');
       case 'start-inv': if (!isKeeper()) return; S.setup = { mode: 'inventory', zone: '', apply: false }; return go('setup');
       case 'resume': return go(S.doc.lines.length ? 'doc' : 'scan', { scanMode: 'doc' });
-      case 'dir': { S.setup.direction = el.dataset.v; S.setup.zone = $('#f-zone').value; const z2 = $('#f-zone2'); if (z2) S.setup.zoneTo = z2.value; return render(); }
+      case 'dir': { S.setup.direction = el.dataset.v; S.setup.zone = readZone('f-zone') || ''; const z2 = $('#f-zone2'); if (z2) S.setup.zoneTo = readZone('f-zone2') || ''; return render(); }
       case 'begin': return beginDoc();
       case 'torch': return toggleTorch();
       case 'search': pauseScan(); return pickItem('Найти позицию', isKeeper(), it => lineForm(it), resumeScan);
@@ -897,12 +903,12 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'f-zone') {
-      S.setup.zone = t.value;
-      const z = S.zones.find(z => z.name === t.value);
+      S.setup.zone = readZone('f-zone') || '';
+      const z = S.zones.find(z => z.name === S.setup.zone);
       $('#zone-owner').textContent = z && z.owner ? 'Ответственный: ' + z.owner : '';
     }
     if (t.classList.contains('selbox')) S.sel[t.dataset.a] = t.checked;
-    if (t.id === 'f-zone2') S.setup.zoneTo = t.value;
+    if (t.id === 'f-zone2') S.setup.zoneTo = readZone('f-zone2') || '';
     if (t.id === 'f-cat') { S.cat = t.value; render(); }
     if (t.id === 'f-zone-f') { S.zone = t.value; render(); }
     if (t.id === 'f-nz') { S.nz = t.checked; render(); }
