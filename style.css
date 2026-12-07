@@ -104,3 +104,9 @@ input:focus,select:focus{outline:0;border-color:var(--brand)}
 .li .lz{display:block;margin-top:4px;padding:2px 8px;border-radius:99px;background:var(--line);color:var(--ink);font-size:13px;font-weight:600;width:fit-content}
 .pill.zsw{cursor:pointer;background:var(--brand);color:var(--brand-ink);border-color:var(--brand);font-family:inherit}
 .lzone{display:inline-block;width:fit-content;padding:4px 12px;border-radius:99px;background:var(--line);color:var(--ink);font-weight:650;font-size:14px}
+.srch{position:relative}
+.srch input{padding-right:54px}
+.srch .clr{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:42px;height:42px;border:0;border-radius:99px;background:var(--line);color:var(--ink);font-size:24px;line-height:1;cursor:pointer}
+#find-list{max-height:40vh;overflow:auto}
+#find-list .li{cursor:pointer}
+.srch input::-webkit-search-cancel-button,.srch input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}

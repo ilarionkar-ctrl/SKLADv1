@@ -34,7 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v16';
+  const APP_VER = 'sklad-v17';
   const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
@@ -42,6 +42,8 @@
   const isKeeper = () => role() !== 'повар';
   const itemBy = article => S.items.find(i => i.article === article);
   const stockOf = (article, zone) => { const s = S.stock[article]; return !s ? 0 : zone ? (s.z[zone] || 0) : s.t; };
+  /** Позиции со значением в колонке «Скрыть в поиске» не показываются в поиске, но остаются в справочнике. */
+  const searchable = i => !i.hidden;
   const matches = (i, q) => !q || i.name.toLowerCase().includes(q) || i.article.toLowerCase().includes(q);
 
   /* ───────── сеть ───────── */
@@ -192,8 +194,10 @@
       <div class="ctx">${bind ? `<span class="pill">Привязка QR: ${esc(S.bindItem.name)}</span>` : ctxHtml(d)}</div>
       <div class="scan"><video id="cam" playsinline muted></video><div class="frame"></div><div class="hint">Наведите камеру на QR-код упаковки</div>
         <button class="torch" id="torch" data-act="torch" hidden>Фонарик</button><div class="none" id="cam-none" hidden></div></div>
-      <form id="manual" class="row" style="gap:8px"><input type="text" id="f-code" placeholder="Код вручную" autocapitalize="off" autocomplete="off"><button class="btn sm" style="flex:none;width:auto">OK</button></form>
-      ${bind ? '' : `<div class="row"><button class="btn sec" data-act="search">Найти по названию</button><button class="btn" data-act="doc" id="docbtn">Документ (${d.lines.length})</button></div>`}</main>`;
+      ${bind ? '<form id="manual" class="row" style="gap:8px"><input type="text" id="f-code" placeholder="Код вручную" autocapitalize="off" autocomplete="off"><button class="btn sm" style="flex:none;width:auto">OK</button></form>'
+      : `<div class="srch"><input type="search" id="f-find" placeholder="Поиск по наименованию" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="button" class="clr" id="find-clear" data-act="find-clear" aria-label="Отменить поиск и вернуться к сканированию" hidden>×</button></div>
+      <div id="find-list" class="card list" hidden></div>
+      <div class="row"><button class="btn" data-act="doc" id="docbtn">Документ (${d.lines.length})</button></div>`}</main>`;
   }
 
   function totalsByUnit(lines) {
@@ -240,7 +244,7 @@
     if (S.zone && !zones.includes(S.zone)) S.zone = '';
     const inZone = a => ((S.stock[a] || { z: {} }).z[S.zone] || 0);
     const zoneHit = i => Object.keys((S.stock[i.article] || { z: {} }).z).some(z => z.toLowerCase().includes(q));
-    const items = S.items.filter(i => (matches(i, q) || (q && zoneHit(i)))
+    const items = S.items.filter(i => (searchable(i) || Math.abs(stockOf(i.article)) > 0.0004) && (matches(i, q) || (q && zoneHit(i)))
       && (!S.zone || Math.abs(inZone(i.article)) > 0.0004)
       && (!S.cat || (S.cat === NO_CAT ? !i.category : i.category === S.cat))
       && (!S.nz || Math.abs(stockOf(i.article)) > 0.0004)).sort((a, b) => cmp(a.category || 'яяя', b.category || 'яяя') || cmp(a.name, b.name));
@@ -394,8 +398,9 @@
   function startCamera() {
     stopCamera();
     const video = $('#cam'), none = $('#cam-none');
+    const manHint = low => { const t = S.scanMode === 'bind' ? 'введите код вручную' : 'найдите товар по названию'; return (low ? t : t[0].toUpperCase() + t.slice(1)) + '.'; };
     const noCam = msg => { none.hidden = false; none.textContent = msg; };
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return noCam('Камера недоступна. Введите код вручную.');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return noCam('Камера недоступна. ' + manHint());
     navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false }).then(stream => {
       if (S.screen !== 'scan') { stream.getTracks().forEach(t => t.stop()); return; }
       cam.stream = stream; video.srcObject = stream;
@@ -407,7 +412,7 @@
           return loadFallbackLibs().then(() => {
             if (S.screen !== 'scan' || !cam.stream) return;
             cam.det = fallbackDetector(); cam.run = true; tick();
-          }).catch(() => noCam('Сканирование на этом устройстве недоступно. Введите код вручную.'));
+          }).catch(() => noCam('Сканирование на этом устройстве недоступно. ' + manHint()));
         }
         const want = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a'];
         return (BarcodeDetector.getSupportedFormats ? BarcodeDetector.getSupportedFormats() : Promise.resolve(want)).then(sup => {
@@ -415,7 +420,7 @@
           cam.run = true; tick();
         });
       });
-    }).catch(e => noCam(e && e.name === 'NotAllowedError' ? 'Нет доступа к камере. Разрешите камеру в настройках сайта или введите код вручную.' : 'Не удалось запустить камеру. Введите код вручную.'));
+    }).catch(e => noCam(e && e.name === 'NotAllowedError' ? 'Нет доступа к камере. Разрешите камеру в настройках сайта или ' + manHint(true) : 'Не удалось запустить камеру. ' + manHint()));
   }
   /* Запасной распознаватель для браузеров без BarcodeDetector (iPhone, iPad). Библиотеки подгружаются из vendor/:
      zxing.min.js (ZXing: штрихкоды и QR) и jsQR.js (резерв для QR). Достаточно любой одной из них. */
@@ -554,12 +559,29 @@
   }
 
   /* ───────── выбор позиции и новая позиция ───────── */
+  /* поиск по наименованию прямо на экране сканирования; × возвращает к сканированию */
+  function findReset() {
+    const i = $('#f-find'); if (!i) return;
+    i.value = ''; $('#find-list').hidden = true; $('#find-list').innerHTML = ''; $('#find-clear').hidden = true;
+  }
+  function findFill() {
+    const inp = $('#f-find'); if (!inp) return;
+    const q = inp.value.trim().toLowerCase(), list = $('#find-list'), clr = $('#find-clear');
+    clr.hidden = !inp.value;
+    if (!q) { list.hidden = true; list.innerHTML = ''; return resumeScan(); }
+    pauseScan();
+    const res = S.items.filter(i => searchable(i) && matches(i, q)).sort((a, b) => cmp(a.name, b.name)).slice(0, 30);
+    list.innerHTML = res.map(i => `<div class="li" data-find="${esc(i.article)}"><div class="n"><b>${esc(i.name)}</b><span class="muted">${esc(i.article)} · ${esc(i.unit)}</span></div></div>`).join('')
+      || '<div class="muted">Не найдено</div>';
+    if (isKeeper()) list.innerHTML += '<button class="btn sec" data-act="find-new">Добавить новую позицию</button>';
+    list.hidden = false;
+  }
   function pickItem(title, allowNew, onPick, onCancel) {
     const o = overlay(`<h2>${esc(title)}</h2><input type="search" id="pk-q" placeholder="Название или артикул"><div id="pk-list" class="card list"></div>
       ${allowNew ? '<button class="btn sec" data-p="new">Добавить вручную</button>' : ''}<button class="btn danger" data-p="cancel">Отмена</button>`);
     const fill = () => {
       const q = $('#pk-q').value.toLowerCase();
-      $('#pk-list').innerHTML = S.items.filter(i => matches(i, q)).sort((a, b) => cmp(a.name, b.name)).slice(0, 40)
+      $('#pk-list').innerHTML = S.items.filter(i => searchable(i) && matches(i, q)).sort((a, b) => cmp(a.name, b.name)).slice(0, 40)
         .map(i => `<div class="li" data-pick="${esc(i.article)}"><div class="n"><b>${esc(i.name)}</b><span class="muted">${esc(i.article)} · ${esc(i.unit)}</span></div></div>`).join('') || '<div class="muted">Не найдено</div>';
     };
     fill(); $('#pk-q').oninput = fill;
@@ -582,12 +604,12 @@
       <button class="btn" data-n="ok">Добавить в справочник</button><button class="btn danger" data-n="cancel">Отмена</button>`);
     o.onclick = e => {
       const b = e.target.closest('[data-n]'); if (!b) return;
-      if (b.dataset.n === 'cancel') { closeOverlay(); return resumeScan(); }
+      if (b.dataset.n === 'cancel') { closeOverlay(); findReset(); return resumeScan(); }
       const name = $('#n-name').value.trim();
       if (!name) { $('#n-err').textContent = 'Введите наименование'; return; }
       b.disabled = true;
       api('addItem', { name, unit: $('#n-unit').value, category: $('#n-cat').value.trim(), qr }).then(r => {
-        S.items.push(r.item); saveCache(); closeOverlay(); toast('Добавлено: ' + name);
+        S.items.push(r.item); saveCache(); closeOverlay(); findReset(); toast('Добавлено: ' + name);
         if (S.screen === 'scan') lineForm(r.item);
       }).catch(e2 => { b.disabled = false; $('#n-err').textContent = e2.message; });
     };
@@ -626,7 +648,7 @@
       /* своё место хранения записывается в строку только если оно отличается от общего по документу */
       const own = inv || editIdx != null ? {} : { zone: zFrom !== d.zone ? zFrom : undefined, zoneTo: between && zTo !== d.zoneTo ? zTo : undefined };
       if (editIdx != null) d.lines[editIdx].qty = v; else d.lines.push({ article: item.article, qty: v, at: Date.now(), ...own });
-      saveDraft(); closeOverlay();
+      saveDraft(); closeOverlay(); findReset();
       if (S.screen === 'doc') return render();
       const b = $('#docbtn'); if (b) b.textContent = `Документ (${d.lines.length})`;
       toast(`Добавлено · ${fmtQty(v)} ${item.unit}`); resumeScan();
@@ -642,7 +664,7 @@
       } else if (b) {
         if (b.dataset.l === 'calc') { const kk = $('#keys'); kk.hidden = !kk.hidden; inp.blur(); }
         else if (b.dataset.l === 'ok') commit();
-        else { closeOverlay(); resumeScan(); }
+        else { closeOverlay(); findReset(); resumeScan(); }
       }
     };
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } };
@@ -852,6 +874,8 @@
 
   /* ───────── обработчики ───────── */
   document.addEventListener('click', e => {
+    const fi = e.target.closest('[data-find]');
+    if (fi && S.screen === 'scan') { const it = itemBy(fi.dataset.find); if (it) { pauseScan(); lineForm(it); } return; }
     const el = e.target.closest('[data-act]'); if (!el) return;
     const i = +el.dataset.i;
     switch (el.dataset.act) {
@@ -867,6 +891,8 @@
       case 'dir': { S.setup.direction = el.dataset.v; S.setup.zone = readZone('f-zone') || ''; const z2 = $('#f-zone2'); if (z2) S.setup.zoneTo = readZone('f-zone2') || ''; return render(); }
       case 'begin': return beginDoc();
       case 'torch': return toggleTorch();
+      case 'find-clear': findReset(); resumeScan(); { const f = $('#f-find'); if (f) f.blur(); } return;
+      case 'find-new': { const q = ($('#f-find') || {}).value || ''; pauseScan(); newItemForm(''); $('#n-name').value = q.trim(); return; }
       case 'search': pauseScan(); return pickItem('Найти позицию', isKeeper(), it => lineForm(it), resumeScan);
       case 'doc': return go('doc');
       case 'edit-type': return editType();
@@ -898,6 +924,7 @@
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'f-q') { S.q = t.value; const pos = t.selectionStart; render(); const n = $('#f-q'); n.focus(); n.setSelectionRange(pos, pos); }
+    if (t.id === 'f-find') findFill();
     if (t.id === 'f-lw' || t.id === 'f-lh') { S.label = { w: +$('#f-lw').value || 58, h: +$('#f-lh').value || 40 }; LS.set('label', S.label); }
   });
   document.addEventListener('change', e => {
