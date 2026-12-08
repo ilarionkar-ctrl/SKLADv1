@@ -114,3 +114,8 @@ input:focus,select:focus{outline:0;border-color:var(--brand)}
 .scan .frame.ok{border-color:#5be08a}
 .scan .mark{position:absolute;border:3px solid #5be08a;border-radius:8px;background:rgba(91,224,138,.18);pointer-events:none}
 .scan .cand{position:absolute;left:10px;right:10px;bottom:44px;padding:10px 14px;border-radius:14px;background:#1f5c3a;color:#fff;font-weight:650;font-size:17px;text-align:center;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.tile.t7{grid-column:1/-1;min-height:84px;background:#55633a;color:#fff;font-size:19px}
+.li.tap{cursor:pointer;align-items:center}
+.li .chev{font-size:26px;color:var(--mute);padding-left:8px}
+.rowb{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card.deld{opacity:.6}

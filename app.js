@@ -34,7 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v19';
+  const APP_VER = 'sklad-v20';
   const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
@@ -100,7 +100,7 @@
     render();
   };
   function render() {
-    app.innerHTML = ({ login: vLogin, menu: vMenu, setup: vSetup, scan: vScan, doc: vDoc, stock: vStock, qr: vQr, settings: vSettings, feedback: vFeedback })[S.screen]();
+    app.innerHTML = ({ login: vLogin, menu: vMenu, setup: vSetup, scan: vScan, doc: vDoc, stock: vStock, qr: vQr, settings: vSettings, feedback: vFeedback, docs: vDocs, docview: vDocView })[S.screen]();
     renderBadge();
     if (S.screen === 'scan') startCamera();
     window.scrollTo(0, 0);
@@ -169,6 +169,7 @@
       <button class="tile t3" data-act="stock">Остатки<small>${S.synced ? 'обновлено ' + fmtDate(S.synced) : 'нет данных'}</small></button>
       ${isKeeper() ? '<button class="tile t5" data-act="qr">QR-коды<small>Привязка и печать</small></button>' : ''}
       <button class="tile t4" data-act="settings">Настройки<small>Очередь${isKeeper() ? ', этикетки' : ''}</small></button>
+      <button class="tile t7" data-act="docs">Проведённые документы<small>Просмотр${role() === 'админ' ? ' и правка' : ''}</small></button>
       <button class="tile t6" data-act="feedback">Обратная связь<small>Нет штрих-кода или ошибка? Напишите нам</small></button></div>
       ${d && (d.mode !== 'inventory' || isKeeper()) ? `<button class="btn sec" data-act="resume">Продолжить черновик: ${d.mode === 'move' ? 'перемещение' : 'инвентаризация'} (${d.lines.length})</button>` : ''}
       ${q ? `<div class="card muted">Неотправленных документов: ${q}. Они уйдут автоматически при появлении связи.</div>` : ''}</main>`;
@@ -370,6 +371,78 @@
       S.fbq.push(f); saveFb(); done();
       toast(files.length ? 'Нет связи: текст отправится позже, вложения не сохранены' : 'Нет связи: сообщение отправится позже'); go('settings');
     });
+  }
+
+  /* ───────── проведённые документы: просмотр и правка (правка только у админа) ───────── */
+  const DIRK = k => k === 'inventory' ? 'Инвентаризация' : DIR[k] || '';
+  function openDocs() {
+    go('docs', { dl: null, derr: '' });
+    api('listDocs', { limit: 100 }).then(r => { S.dl = r.docs; if (S.screen === 'docs') render(); })
+      .catch(e => { if (e.auth) return logout(true); S.derr = e.net ? 'Нет связи с сервером. Список документов доступен только онлайн.' : e.message; if (S.screen === 'docs') render(); });
+  }
+  function vDocs() {
+    const rows = (S.dl || []).map(d => `<div class="li tap" data-act="open-doc" data-id="${esc(d.id)}"><div class="n"><b>${fmtDate(d.ts)} · ${esc(d.by || d.author)}</b>
+      <span class="muted">${esc(DIRK(d.direction))} · ${d.n} поз. · ${esc(d.zones.join(', '))}</span></div><span class="chev">›</span></div>`).join('');
+    return top('Документы', true) + `<main>
+      ${S.derr ? `<div class="card err">${esc(S.derr)}</div>` : ''}
+      ${S.dl ? `<div class="card"><div class="list">${rows || '<div class="muted">Документов пока нет</div>'}</div></div>` : S.derr ? '' : '<div class="muted">Загрузка…</div>'}
+      <button class="btn sec" data-act="docs">Обновить</button></main>`;
+  }
+  function openDoc(id) {
+    go('docview', { dv: null, de: null, derr: '', dvId: id });
+    api('getDoc', { docId: id }).then(r => { S.dv = r; if (S.screen === 'docview') render(); })
+      .catch(e => { if (e.auth) return logout(true); S.derr = e.net ? 'Нет связи с сервером' : e.message; if (S.screen === 'docview') render(); });
+  }
+  function vDocView() {
+    const v = S.dv;
+    if (!v) return top('Документ', true) + `<main>${S.derr ? `<div class="card err">${esc(S.derr)}</div>` : '<div class="muted">Загрузка…</div>'}</main>`;
+    const d = v.doc, e = S.de, admin = role() === 'админ';
+    const head = `<div class="card col"><div class="ctx"><span class="pill ${esc(d.direction)}">${esc(DIRK(d.direction))}</span></div>
+      <div><b>${fmtDate(d.ts)}</b> · ${esc(d.by || d.author)}</div>
+      <span class="muted">${v.lines.length} поз.${d.author && d.by && d.author !== d.by ? ' · учётная запись: ' + esc(d.author) : ''} · ID ${esc(d.id)}</span></div>`;
+    if (e) return top('Правка документа', true) + `<main>${head}
+      <div class="card col"><b>Тип перемещения</b>
+        <div class="seg"><button class="in${e.direction === 'in' ? ' on' : ''}" data-act="de-dir" data-v="in">Производство<br>→ Склад</button><button class="out${e.direction === 'out' ? ' on' : ''}" data-act="de-dir" data-v="out">Склад<br>→ Производство</button><button class="zone zn${e.direction === 'zone' ? ' on' : ''}" data-act="de-dir" data-v="zone">Между ларями</button></div></div>
+      ${e.lines.map((l, i) => `<div class="card col${l.del ? ' deld' : ''}"><div class="rowb"><b>${esc(l.name)}</b><button class="btn sm ${l.del ? 'sec' : 'danger'}" data-act="de-del" data-i="${i}">${l.del ? 'Вернуть' : 'Удалить строку'}</button></div>
+        ${l.del ? '<div class="muted">Строка будет удалена</div>' : `<label class="f">Масса / количество, ${esc(l.unit)}<input type="text" id="de-q-${i}" inputmode="decimal" autocomplete="off" value="${esc(l.q)}"></label>
+        <label class="f">${e.direction === 'zone' ? 'Из ларя' : 'Ларь'}${zoneField('de-z-' + i, l.zone)}</label>
+        ${e.direction === 'zone' ? `<label class="f">В ларь${zoneField('de-t-' + i, l.zoneTo)}</label>` : ''}`}</div>`).join('')}
+      ${S.derr ? `<div class="err">${esc(S.derr)}</div>` : ''}
+      <div class="sticky"><button class="btn" data-act="de-save">Сохранить изменения</button><button class="btn danger" data-act="de-cancel">Отмена</button></div></main>`;
+    const groups = {};
+    v.lines.forEach(l => { const g = d.direction === 'zone' ? l.zone + ' → ' + l.zoneTo : l.zone; (groups[g] = groups[g] || []).push(l); });
+    const html = Object.keys(groups).sort(cmp).map(g => `<div class="card"><div class="rowb"><b>${esc(g)}</b><span class="muted">${totalsByUnit(groups[g])}</span></div><div class="list">
+      ${groups[g].sort((a, b) => cmp(a.name, b.name)).map(l => `<div class="li"><div class="n"><b>${esc(l.name)}</b><span class="muted">${esc(l.article)}${d.direction === 'inventory' && l.delta ? ' · изменение ' + (l.delta > 0 ? '+' : '') + fmtQty(l.delta) : ''}</span></div><div class="q">${fmtQty(l.qty)} ${esc(l.unit)}</div></div>`).join('')}</div></div>`).join('');
+    return top('Документ', true) + `<main>${head}${html}
+      ${admin && v.canEdit ? '<button class="btn" data-act="de-start">Редактировать</button>' : ''}
+      ${admin ? '<button class="btn danger" data-act="de-docdel">Удалить документ</button>' : ''}</main>`;
+  }
+  /** Переносит введённые значения из полей в S.de (перед перерисовкой и сохранением). */
+  function deSync() {
+    const e = S.de; if (!e) return;
+    e.lines.forEach((l, i) => {
+      const q = $('#de-q-' + i), z = $('#de-z-' + i), t = $('#de-t-' + i);
+      if (q) l.q = q.value; if (z) l.zone = z.value; if (t) l.zoneTo = t.value;
+    });
+  }
+  function deSave() {
+    deSync(); const e = S.de, v = S.dv, d = v.doc, out = [];
+    for (const l of e.lines) {
+      if (l.del) continue;
+      const q = evalExpr(l.q);
+      if (!isFinite(q) || q <= 0) return toast(`«${l.name}»: введите количество больше нуля`, true);
+      if (l.unit === 'шт' && !Number.isInteger(q)) return toast(`«${l.name}»: штуки — целое число`, true);
+      if (!l.zone) return toast(`«${l.name}»: выберите ларь`, true);
+      if (e.direction === 'zone' && (!l.zoneTo || l.zoneTo === l.zone)) return toast(`«${l.name}»: выберите ларь-получатель, отличный от источника`, true);
+      out.push({ article: l.article, qty: q, zone: l.zone, ...(e.direction === 'zone' ? { zoneTo: l.zoneTo } : {}) });
+    }
+    if (!out.length) return toast('Не осталось строк. Чтобы убрать документ, удалите его целиком', true);
+    const btn = $('[data-act=de-save]'); btn.disabled = true;
+    api('editDoc', { docId: d.id, direction: e.direction, lines: out }).then(r => {
+      if (r.stock) { S.stock = r.stock; S.synced = Date.now(); saveCache(); }
+      S.dl = null; toast('Документ изменён, остатки пересчитаны'); openDoc(d.id);
+      if (r.warnings && r.warnings.length) dialog({ title: 'Внимание', html: r.warnings.map(w => `<p>⚠ ${esc(w)}</p>`).join('') }, [{ label: 'Понятно', value: 1 }]);
+    }).catch(err => { if (err.auth) return logout(true); btn.disabled = false; toast(err.net ? 'Нет связи с сервером. Изменения не сохранены' : err.message, true); });
   }
 
   /* ───────── авторизация ───────── */
@@ -921,6 +994,7 @@
       case 'login': return doLogin();
       case 'back':
         if (S.screen === 'feedback') return go('settings');
+        if (S.screen === 'docview') return S.dl ? go('docs') : openDocs();
         if (S.screen === 'doc') return go('scan');
         if (S.screen === 'scan') return S.scanMode === 'bind' ? go('qr') : S.doc && S.doc.lines.length ? go('doc') : go('menu');
         return go('menu');
@@ -949,6 +1023,21 @@
       case 'settings': return go('settings');
       case 'feedback': return go('feedback');
       case 'switch-zone': return switchZone();
+      case 'docs': return openDocs();
+      case 'open-doc': return openDoc(el.dataset.id);
+      case 'de-start': S.de = { direction: S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render();
+      case 'de-cancel': S.de = null; S.derr = ''; return render();
+      case 'de-dir': deSync(); S.de.direction = el.dataset.v; return render();
+      case 'de-del': deSync(); S.de.lines[i].del = !S.de.lines[i].del; return render();
+      case 'de-save': return deSave();
+      case 'de-docdel': return dialog({ title: 'Удалить документ?', html: '<p>Все его строки будут удалены из журнала, остатки по ларям вернутся к состоянию до этого документа. Действие нельзя отменить.</p>' },
+        [{ label: 'Да, удалить', cls: 'danger', value: 1 }, { label: 'Отмена', cls: 'sec', value: 0 }]).then(ok => {
+        if (!ok) return;
+        api('deleteDoc', { docId: S.dv.doc.id }).then(r => {
+          if (r.stock) { S.stock = r.stock; S.synced = Date.now(); saveCache(); }
+          toast('Документ удалён, остатки пересчитаны'); openDocs();
+        }).catch(err => { if (err.auth) return logout(true); toast(err.net ? 'Нет связи с сервером' : err.message, true); });
+      });
       case 'fb-send': return sendFeedback();
       case 'fb-del': {
         S.fbText = $('#fb-text').value; S.fbKind = $('#fb-kind').value;
