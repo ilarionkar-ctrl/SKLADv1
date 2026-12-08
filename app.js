@@ -34,7 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v17';
+  const APP_VER = 'sklad-v18';
   const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
@@ -645,8 +645,8 @@
       const v = evalExpr(inp.value);
       if (!isFinite(v) || (inv ? v < 0 : v <= 0)) { hint.innerHTML = `<span class="err">Введите ${inv ? 'число 0 или больше' : 'число больше нуля'}</span>`; return; }
       if (item.unit === 'шт' && !Number.isInteger(v)) { hint.innerHTML = '<span class="err">Штуки — целое число</span>'; return; }
-      /* своё место хранения записывается в строку только если оно отличается от общего по документу */
-      const own = inv || editIdx != null ? {} : { zone: zFrom !== d.zone ? zFrom : undefined, zoneTo: between && zTo !== d.zoneTo ? zTo : undefined };
+      /* каждая строка запоминает свой ларь: смена ларя или типа документа не переписывает уже добавленные позиции */
+      const own = inv || editIdx != null ? {} : { zone: zFrom, zoneTo: between ? zTo : undefined };
       if (editIdx != null) d.lines[editIdx].qty = v; else d.lines.push({ article: item.article, qty: v, at: Date.now(), ...own });
       saveDraft(); closeOverlay(); findReset();
       if (S.screen === 'doc') return render();
@@ -802,7 +802,7 @@
         <div class="seg"><button class="in${dir === 'in' ? ' on' : ''}" data-e="in">Производство<br>→ Склад</button><button class="out${dir === 'out' ? ' on' : ''}" data-e="out">Склад<br>→ Производство</button><button class="zone zn${dir === 'zone' ? ' on' : ''}" data-e="zone">Между ларями</button></div>
         <label class="f">${dir === 'zone' ? 'Из ларя (откуда)' : 'Место хранения на складе'}${zoneField('e-zone', ed.zone)}</label>
         ${dir === 'zone' ? `<label class="f">В ларь (куда)${zoneField('e-zone2', ed.zoneTo)}</label>` : ''}
-        <div class="muted">Уже добавленные позиции (${d.lines.length}) сохранятся.</div>
+        <div class="muted">Уже добавленные позиции (${d.lines.length}) сохранятся; если меняете ларь, приложение спросит, что с ними делать.</div>
         <div class="err">${esc(err || '')}</div>
         <button class="btn" data-e="save">Применить</button><button class="btn danger" data-e="cancel">Отмена</button>`);
       o.onclick = e => {
@@ -814,8 +814,21 @@
         if (!ed.zone) return draw(tr ? 'Выберите ларь, откуда перемещаем' : 'Выберите место хранения');
         if (tr && !ed.zoneTo) return draw('Выберите ларь, куда перемещаем');
         if (tr && ed.zoneTo === ed.zone) return draw('Ларь-источник и ларь-получатель должны различаться');
-        Object.assign(d, { direction: ed.direction, zone: ed.zone, zoneTo: tr ? ed.zoneTo : '', curZone: undefined, curZoneTo: undefined });
-        saveDraft(); done(true);
+        const apply = all => {
+          const oldBetween = d.direction === 'zone', oldZone = d.zone, oldTo = d.zoneTo;
+          d.lines.forEach(l => {
+            if (all) { l.zone = ed.zone; if (tr) l.zoneTo = ed.zoneTo; else delete l.zoneTo; }
+            else { if (!l.zone) l.zone = oldZone; if (oldBetween && !l.zoneTo) l.zoneTo = oldTo; if (!tr) delete l.zoneTo; }
+          });
+          Object.assign(d, { direction: ed.direction, zone: ed.zone, zoneTo: tr ? ed.zoneTo : '', curZone: undefined, curZoneTo: undefined });
+          saveDraft(); done(true);
+        };
+        const changed = d.lines.length && (ed.zone !== d.zone || (tr && ed.zoneTo !== (d.zoneTo || '')));
+        if (!changed) return apply(false);
+        closeOverlay();
+        dialog({ title: 'Уже добавленные позиции', html: `<p>Ларь в документе изменён. Что сделать с уже добавленными позициями (${d.lines.length})?</p>` },
+          [{ label: 'Оставить как есть (только новые в новый ларь)', value: 'keep' }, { label: 'Перенести все в новый ларь', cls: 'sec', value: 'all' }, { label: 'Отмена', cls: 'danger', value: 'x' }])
+          .then(a => { if (a === 'x') { pauseScan(); return draw(); } apply(a === 'all'); });
       };
     };
     draw();
