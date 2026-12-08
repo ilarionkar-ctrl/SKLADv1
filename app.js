@@ -34,7 +34,7 @@
   const saveQueue = () => LS.set('queue', S.queue);
   const saveFb = () => LS.set('fbq', S.fbq);
   const FB_KINDS = ['Нет штрих-кода на позицию', 'Ошибка в приложении', 'Ошибка в справочнике или остатках', 'Предложение', 'Другое'];
-  const APP_VER = 'sklad-v18';
+  const APP_VER = 'sklad-v19';
   const FB_MAX_PHOTOS = 3, FB_MAX_VIDEO = 20 * 1024 * 1024;
   const saveDraft = () => S.doc ? LS.set('draft', S.doc) : LS.del('draft');
   /** Роль: повар (перемещения и остатки), кладовщик (всё, кроме таблицы), админ (всё). Неизвестная роль = повар. */
@@ -192,7 +192,7 @@
     const d = S.doc, bind = S.scanMode === 'bind';
     return top(bind ? 'Привязка QR' : 'Сканирование', true) + `<main>
       <div class="ctx">${bind ? `<span class="pill">Привязка QR: ${esc(S.bindItem.name)}</span>` : ctxHtml(d)}</div>
-      <div class="scan"><video id="cam" playsinline muted></video><div class="frame"></div><div class="hint">Наведите камеру на QR-код упаковки</div>
+      <div class="scan" data-act="scan-tap"><video id="cam" playsinline muted></video><div class="frame" id="frame"></div><div class="mark" id="mark" hidden></div><div class="cand" id="cand" hidden></div><div class="hint" id="scan-hint">Наведите рамку на код и нажмите на экран</div>
         <button class="torch" id="torch" data-act="torch" hidden>Фонарик</button><div class="none" id="cam-none" hidden></div></div>
       ${bind ? '<form id="manual" class="row" style="gap:8px"><input type="text" id="f-code" placeholder="Код вручную" autocapitalize="off" autocomplete="off"><button class="btn sm" style="flex:none;width:auto">OK</button></form>'
       : `<div class="srch"><input type="search" id="f-find" placeholder="Поиск по наименованию" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="button" class="clr" id="find-clear" data-act="find-clear" aria-label="Отменить поиск и вернуться к сканированию" hidden>×</button></div>
@@ -389,7 +389,7 @@
 
   /* ───────── камера и распознавание ───────── */
   const cam = { stream: null, det: null, run: false, last: '', lastT: 0, busy: false, timer: 0, torchOn: false };
-  const pauseScan = () => { cam.run = false; clearTimeout(cam.timer); };
+  const pauseScan = () => { cam.run = false; clearTimeout(cam.timer); cam.cand = null; const e = $('#cand'); if (e) e.hidden = true; const m = $('#mark'); if (m) m.hidden = true; const f = $('#frame'); if (f) f.classList.remove('ok'); };
   const resumeScan = () => { if (S.screen === 'scan' && cam.stream && cam.det) { cam.run = true; tick(); } };
   function stopCamera() {
     pauseScan();
@@ -498,6 +498,34 @@
     });
     return bd <= r ? best : null;
   }
+  /** Кандидат на сканирование: показываем подсказку и подсветку, принимаем по тапу. */
+  function setCand(c, video) {
+    const prev = cam.cand; cam.cand = { code: c.rawValue, t: Date.now() };
+    const el = $('#cand'), fr = $('#frame'), mk = $('#mark'); if (!el) return;
+    if (!prev || prev.code !== c.rawValue) {
+      let label = c.rawValue;
+      try { const r = S.scanMode === 'bind' ? null : resolveCode(c.rawValue); label = r ? r.item.name : S.scanMode === 'bind' ? 'Код: ' + c.rawValue : 'Код не в справочнике: ' + c.rawValue; } catch (e) { }
+      el.textContent = label + ' · нажмите, чтобы выбрать';
+      if (navigator.vibrate) navigator.vibrate(25);
+    }
+    el.hidden = false; fr.classList.add('ok');
+    const b = c.boundingBox, box = $('#cam').getBoundingClientRect(), vw = video.videoWidth, vh = video.videoHeight;
+    if (mk && b && b.width > 0 && vw && vh) {          // подсветка самого кода (где браузер даёт его координаты)
+      const k = Math.max(box.width / vw, box.height / vh), ox = (box.width - vw * k) / 2, oy = (box.height - vh * k) / 2;
+      Object.assign(mk.style, { left: (b.x * k + ox) + 'px', top: (b.y * k + oy) + 'px', width: (b.width * k) + 'px', height: (b.height * k) + 'px' }); mk.hidden = false;
+    } else if (mk) mk.hidden = true;
+  }
+  function clearCand() {
+    cam.cand = null;
+    const el = $('#cand'), fr = $('#frame'), mk = $('#mark');
+    if (el) el.hidden = true; if (fr) fr.classList.remove('ok'); if (mk) mk.hidden = true;
+  }
+  function confirmScan() {
+    if (!cam.cand) { toast('Наведите рамку на код'); return; }
+    const code = cam.cand.code; clearCand();
+    if (navigator.vibrate) navigator.vibrate(60);
+    pauseScan(); onCode(code);
+  }
   function tick() {
     if (!cam.run) return;
     cam.timer = setTimeout(() => {
@@ -506,12 +534,10 @@
       cam.busy = true;
       cam.det.detect(video).then(codes => {
         cam.busy = false;
-        const c = cam.run && pickCentral(codes, video), v = c && c.rawValue;
-        if (v && (v !== cam.last || Date.now() - cam.lastT > 2500)) {
-          cam.last = v; cam.lastT = Date.now();
-          if (navigator.vibrate) navigator.vibrate(60);
-          cam.run = false; return onCode(v);
-        }
+        /* код сам не принимается: показываем тот, что ближе к центру, и ждём тап по экрану */
+        const c = cam.run && pickCentral(codes, video);
+        if (c && c.rawValue) setCand(c, video);
+        else if (cam.cand && Date.now() - cam.cand.t > 700) clearCand();
         tick();
       }).catch(() => { cam.busy = false; tick(); });
     }, 140);
@@ -904,6 +930,7 @@
       case 'dir': { S.setup.direction = el.dataset.v; S.setup.zone = readZone('f-zone') || ''; const z2 = $('#f-zone2'); if (z2) S.setup.zoneTo = readZone('f-zone2') || ''; return render(); }
       case 'begin': return beginDoc();
       case 'torch': return toggleTorch();
+      case 'scan-tap': return confirmScan();
       case 'find-clear': findReset(); resumeScan(); { const f = $('#f-find'); if (f) f.blur(); } return;
       case 'find-new': { const q = ($('#f-find') || {}).value || ''; pauseScan(); newItemForm(''); $('#n-name').value = q.trim(); return; }
       case 'search': pauseScan(); return pickItem('Найти позицию', isKeeper(), it => lineForm(it), resumeScan);

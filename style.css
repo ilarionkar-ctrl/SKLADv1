@@ -110,3 +110,7 @@ input:focus,select:focus{outline:0;border-color:var(--brand)}
 #find-list{max-height:40vh;overflow:auto}
 #find-list .li{cursor:pointer}
 .srch input::-webkit-search-cancel-button,.srch input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+.scan{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.scan .frame.ok{border-color:#5be08a}
+.scan .mark{position:absolute;border:3px solid #5be08a;border-radius:8px;background:rgba(91,224,138,.18);pointer-events:none}
+.scan .cand{position:absolute;left:10px;right:10px;bottom:44px;padding:10px 14px;border-radius:14px;background:#1f5c3a;color:#fff;font-weight:650;font-size:17px;text-align:center;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.4)}
