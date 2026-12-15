@@ -425,7 +425,8 @@
       <div class="card col"><b>Тип перемещения</b>
         <div class="seg"><button class="in${e.direction === 'in' ? ' on' : ''}" data-act="de-dir" data-v="in">Производство<br>→ Склад</button><button class="out${e.direction === 'out' ? ' on' : ''}" data-act="de-dir" data-v="out">Склад<br>→ Производство</button><button class="zone zn${e.direction === 'zone' ? ' on' : ''}" data-act="de-dir" data-v="zone">Между ларями</button></div></div>
       ${e.lines.map((l, i) => `<div class="card col${l.del ? ' deld' : ''}"><div class="rowb"><b>${esc(l.name)}</b><button class="btn sm ${l.del ? 'sec' : 'danger'}" data-act="de-del" data-i="${i}">${l.del ? 'Вернуть' : 'Удалить строку'}</button></div>
-        ${l.del ? '<div class="muted">Строка будет удалена</div>' : `<label class="f">Масса / количество, ${esc(l.unit)}<input type="text" id="de-q-${i}" inputmode="decimal" autocomplete="off" value="${esc(l.q)}"></label>
+        ${l.del ? '<div class="muted">Строка будет удалена</div>' : `<div class="rowb"><span class="muted">${esc(l.article)}${l.article !== l.art0 ? ' · было: ' + esc(l.name0) : ''}</span><button class="btn sm sec" data-act="de-item" data-i="${i}">Заменить продукт</button></div>
+        <label class="f">Масса / количество, ${esc(l.unit)}<input type="text" id="de-q-${i}" inputmode="decimal" autocomplete="off" value="${esc(l.q)}"></label>
         <label class="f">${e.direction === 'zone' ? 'Из ларя' : 'Ларь'}${zoneField('de-z-' + i, l.zone)}</label>
         ${e.direction === 'zone' ? `<label class="f">В ларь${zoneField('de-t-' + i, l.zoneTo)}</label>` : ''}`}</div>`).join('')}
       ${S.derr ? `<div class="err">${esc(S.derr)}</div>` : ''}
@@ -1058,9 +1059,18 @@
       case 'switch-zone': return switchZone();
       case 'docs': return openDocs();
       case 'open-doc': return openDoc(el.dataset.id);
-      case 'de-start': S.de = { direction: S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render();
+      case 'de-start': S.de = { direction: S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, art0: l.article, name0: l.name, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render();
       case 'de-cancel': S.de = null; S.derr = ''; return render();
       case 'de-dir': deSync(); S.de.direction = el.dataset.v; return render();
+      case 'de-item': {
+        deSync(); const l = S.de.lines[i];
+        return pickItem('Заменить продукт', false, it => {
+          if (!it) return;
+          l.article = it.article; l.name = it.name; l.unit = it.unit;
+          if (it.unit === 'шт') { const q = evalExpr(l.q); if (isFinite(q) && !Number.isInteger(q)) l.q = String(Math.round(q)); }   // штуки — только целые
+          render();
+        }, () => { });
+      }
       case 'de-del': deSync(); S.de.lines[i].del = !S.de.lines[i].del; return render();
       case 'de-save': return deSave();
       case 'de-docdel': return dialog({ title: 'Удалить документ?', html: '<p>Все его строки будут удалены из журнала, остатки по ларям вернутся к состоянию до этого документа. Действие нельзя отменить.</p>' },
