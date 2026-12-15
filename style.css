@@ -7,6 +7,7 @@
   :root{--bg:#141a15;--card:#1d261f;--ink:#eef2ea;--mute:#9aa596;--line:#2f3b31;--brand:#4aa874;--brand-ink:#06150c;--accent:#ee8a55;--in:#4aa874;--out:#ee8a55;--bad:#ff8a7a;--warn:#f0b955;--ok:#6fd09a}
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{touch-action:manipulation}   /* без задержки и без «зума» при быстрых повторных нажатиях */
 [hidden]{display:none!important}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -73,10 +74,10 @@ input:focus,select:focus{outline:0;border-color:var(--brand)}
 /* overlay */
 #ov{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55)}
 #ov.on{display:flex}
-.sheet{background:var(--bg);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.sheet{background:var(--bg);width:100%;max-width:640px;max-height:92%;overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
 .sheet h2{font-size:21px;overflow-wrap:anywhere}
 .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.keys button{min-height:56px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-size:22px;font-weight:600}
+.keys button{-webkit-user-select:none;user-select:none;min-height:56px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-size:22px;font-weight:600}
 .keys .op{background:var(--line)}.keys .eq{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:#222;color:#fff;padding:12px 18px;border-radius:14px;max-width:90%;display:none;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.3)}
 #toast.on{display:block}#toast.bad{background:var(--bad);color:#fff}

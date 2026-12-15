@@ -118,8 +118,14 @@
     const t = $('#toast'); t.textContent = msg; t.className = 'on' + (bad ? ' bad' : '');
     clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, bad ? 5000 : 2600);
   };
-  const overlay = html => { const o = $('#ov'); o.innerHTML = `<div class="sheet">${html}</div>`; o.className = 'on'; return o; };
-  const closeOverlay = () => { const o = $('#ov'); o.onclick = null; o.className = ''; o.innerHTML = ''; };
+  /* окно следует за видимой областью экрана: клавиатура не перекрывает кнопки и не сдвигает их в момент нажатия */
+  const fitOverlay = () => {
+    const o = $('#ov'), v = window.visualViewport; if (!o || !v) return;
+    o.style.top = v.offsetTop + 'px'; o.style.height = v.height + 'px'; o.style.bottom = 'auto';
+  };
+  if (window.visualViewport) { visualViewport.addEventListener('resize', fitOverlay); visualViewport.addEventListener('scroll', fitOverlay); }
+  const overlay = html => { const o = $('#ov'); o.innerHTML = `<div class="sheet">${html}</div>`; o.className = 'on'; fitOverlay(); return o; };
+  const closeOverlay = () => { const o = $('#ov'); o.onclick = null; o.className = ''; o.innerHTML = ''; o.style.top = o.style.height = o.style.bottom = ''; };
   const dialog = (text, buttons) => new Promise(resolve => {
     const o = overlay(`<h2>${esc(text.title)}</h2><div>${text.html || esc(text.body || '')}</div>` +
       buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-dlg="${i}">${esc(b.label)}</button>`).join(''));
