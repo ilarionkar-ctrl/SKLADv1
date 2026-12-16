@@ -97,13 +97,17 @@
   const go = (screen, extra) => {
     if (S.screen === 'scan' && screen !== 'scan') stopCamera();
     Object.assign(S, { screen, err: '' }, extra);
-    render();
+    render(true);   // переход на экран: начинаем сверху
   };
-  function render() {
+  let lastScreen = null;
+  /** Перерисовывает экран. Пока остаёмся на том же экране, положение прокрутки сохраняется; toTop = true или смена экрана — наверх. */
+  function render(toTop) {
+    const y = window.scrollY, keep = !toTop && lastScreen === S.screen;
     app.innerHTML = ({ login: vLogin, menu: vMenu, setup: vSetup, scan: vScan, doc: vDoc, stock: vStock, qr: vQr, settings: vSettings, feedback: vFeedback, docs: vDocs, docview: vDocView })[S.screen]();
     renderBadge();
     if (S.screen === 'scan') startCamera();
-    window.scrollTo(0, 0);
+    lastScreen = S.screen;
+    window.scrollTo(0, keep ? y : 0);
   }
   function renderBadge() {
     const b = $('#badge'); if (!b) return;
@@ -1069,8 +1073,8 @@
       case 'switch-zone': return switchZone();
       case 'docs': return openDocs();
       case 'open-doc': return openDoc(el.dataset.id);
-      case 'de-start': S.de = { direction: S.dv.doc.direction === 'mixed' ? '' : S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, art0: l.article, name0: l.name, dir: l.direction || S.dv.doc.direction, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render();
-      case 'de-cancel': S.de = null; S.derr = ''; return render();
+      case 'de-start': S.de = { direction: S.dv.doc.direction === 'mixed' ? '' : S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, art0: l.article, name0: l.name, dir: l.direction || S.dv.doc.direction, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render(true);
+      case 'de-cancel': S.de = null; S.derr = ''; return render(true);
       case 'de-dir': deSync(); S.de.direction = el.dataset.v; S.de.lines.forEach(l => { l.dir = el.dataset.v; if (l.dir !== 'zone') l.zoneTo = ''; }); return render();
       case 'de-ldir': { deSync(); const l = S.de.lines[i]; l.dir = el.dataset.v; if (l.dir !== 'zone') l.zoneTo = ''; return render(); }
       case 'de-item': {
