@@ -59,7 +59,7 @@
   };
 
   const loadData = () => api('bootstrap').then(d => {
-    Object.assign(S, { items: d.items, zones: d.zones, stock: d.stock, sheetUrl: d.sheetUrl, synced: Date.now(), user: d.user });
+    Object.assign(S, { items: d.items, zones: d.zones, stock: d.stock, sheetUrl: d.sheetUrl, synced: Date.now(), user: d.user, ver: d.version });
     LS.set('user', S.user); saveCache(); return d;
   });
 
@@ -395,7 +395,14 @@
   }
 
   /* ───────── проведённые документы: просмотр и правка (правка только у админа) ───────── */
-  const DIRK = k => k === 'inventory' ? 'Инвентаризация' : DIR[k] || '';
+  const DIRK = k => k === 'inventory' ? 'Инвентаризация' : k === 'mixed' ? 'Разные типы' : DIR[k] || '';
+  /** Три кнопки выбора типа перемещения; small — компактный вид для строки. */
+  const dirSeg = (act, cur, attrs, small) => `<div class="seg${small ? ' sm' : ''}">${[['in', 'Производство<br>→ Склад'], ['out', 'Склад<br>→ Производство'], ['zone', 'Между ларями']]
+    .map(([k, t]) => `<button class="${k}${k === 'zone' ? ' zn' : ''}${cur === k ? ' on' : ''}" data-act="${act}" ${attrs} data-v="${k}">${t}</button>`).join('')}</div>`;
+  /** Общий тип всех оставшихся строк правки (если типы разные — пусто). */
+  const deAllDir = e => { const s = [...new Set(e.lines.filter(l => !l.del).map(l => l.dir))]; return s.length === 1 ? s[0] : ''; };
+  /** Бэкенд 1.7.0+ умеет разные типы в одном документе. */
+  const backendHasLineDirs = () => { const p = String(S.ver || '0').split('.').map(Number); return p[0] > 1 || (p[0] === 1 && p[1] >= 7); };
   function openDocs() {
     go('docs', { dl: null, derr: '' });
     api('listDocs', { limit: 100 }).then(r => { S.dl = r.docs; if (S.screen === 'docs') render(); })
@@ -422,17 +429,18 @@
       <div><b>${fmtDate(d.ts)}</b> · ${esc(d.by || d.author)}</div>
       <span class="muted">${v.lines.length} поз.${d.author && d.by && d.author !== d.by ? ' · учётная запись: ' + esc(d.author) : ''} · ID ${esc(d.id)}</span></div>`;
     if (e) return top('Правка документа', true) + `<main>${head}
-      <div class="card col"><b>Тип перемещения</b>
-        <div class="seg"><button class="in${e.direction === 'in' ? ' on' : ''}" data-act="de-dir" data-v="in">Производство<br>→ Склад</button><button class="out${e.direction === 'out' ? ' on' : ''}" data-act="de-dir" data-v="out">Склад<br>→ Производство</button><button class="zone zn${e.direction === 'zone' ? ' on' : ''}" data-act="de-dir" data-v="zone">Между ларями</button></div></div>
+      <div class="card col"><b>Тип перемещения для всех строк</b><span class="muted">Или выберите тип у каждой строки отдельно ниже</span>
+        ${dirSeg('de-dir', deAllDir(e), '')}</div>
       ${e.lines.map((l, i) => `<div class="card col${l.del ? ' deld' : ''}"><div class="rowb"><b>${esc(l.name)}</b><button class="btn sm ${l.del ? 'sec' : 'danger'}" data-act="de-del" data-i="${i}">${l.del ? 'Вернуть' : 'Удалить строку'}</button></div>
         ${l.del ? '<div class="muted">Строка будет удалена</div>' : `<div class="rowb"><span class="muted">${esc(l.article)}${l.article !== l.art0 ? ' · было: ' + esc(l.name0) : ''}</span><button class="btn sm sec" data-act="de-item" data-i="${i}">Заменить продукт</button></div>
+        <div class="muted">Тип перемещения этой строки</div>${dirSeg('de-ldir', l.dir, `data-i="${i}"`, true)}
         <label class="f">Масса / количество, ${esc(l.unit)}<input type="text" id="de-q-${i}" inputmode="decimal" autocomplete="off" value="${esc(l.q)}"></label>
-        <label class="f">${e.direction === 'zone' ? 'Из ларя' : 'Ларь'}${zoneField('de-z-' + i, l.zone)}</label>
-        ${e.direction === 'zone' ? `<label class="f">В ларь${zoneField('de-t-' + i, l.zoneTo)}</label>` : ''}`}</div>`).join('')}
+        <label class="f">${l.dir === 'zone' ? 'Из ларя' : 'Ларь'}${zoneField('de-z-' + i, l.zone)}</label>
+        ${l.dir === 'zone' ? `<label class="f">В ларь${zoneField('de-t-' + i, l.zoneTo)}</label>` : ''}`}</div>`).join('')}
       ${S.derr ? `<div class="err">${esc(S.derr)}</div>` : ''}
       <div class="sticky"><button class="btn" data-act="de-save">Сохранить изменения</button><button class="btn danger" data-act="de-cancel">Отмена</button></div></main>`;
     const groups = {};
-    v.lines.forEach(l => { const g = d.direction === 'zone' ? l.zone + ' → ' + l.zoneTo : l.zone; (groups[g] = groups[g] || []).push(l); });
+    v.lines.forEach(l => { const ld = l.direction || d.direction, g0 = ld === 'zone' ? l.zone + ' → ' + l.zoneTo : l.zone, g = d.direction === 'mixed' ? DIRK(ld) + ' · ' + g0 : g0; (groups[g] = groups[g] || []).push(l); });
     const html = Object.keys(groups).sort(cmp).map(g => `<div class="card"><div class="rowb"><b>${esc(g)}</b><span class="muted">${totalsByUnit(groups[g])}</span></div><div class="list">
       ${groups[g].sort((a, b) => cmp(a.name, b.name)).map(l => `<div class="li"><div class="n"><b>${esc(l.name)}</b><span class="muted">${esc(l.article)}${d.direction === 'inventory' && l.delta ? ' · изменение ' + (l.delta > 0 ? '+' : '') + fmtQty(l.delta) : ''}</span></div><div class="q">${fmtQty(l.qty)} ${esc(l.unit)}</div></div>`).join('')}</div></div>`).join('');
     return top('Документ', true) + `<main>${head}${html}
@@ -455,12 +463,14 @@
       if (!isFinite(q) || q <= 0) return toast(`«${l.name}»: введите количество больше нуля`, true);
       if (l.unit === 'шт' && !Number.isInteger(q)) return toast(`«${l.name}»: штуки — целое число`, true);
       if (!l.zone) return toast(`«${l.name}»: выберите ларь`, true);
-      if (e.direction === 'zone' && (!l.zoneTo || l.zoneTo === l.zone)) return toast(`«${l.name}»: выберите ларь-получатель, отличный от источника`, true);
-      out.push({ article: l.article, qty: q, zone: l.zone, ...(e.direction === 'zone' ? { zoneTo: l.zoneTo } : {}) });
+      if (!l.dir) return toast(`«${l.name}»: выберите тип перемещения`, true);
+      if (l.dir === 'zone' && (!l.zoneTo || l.zoneTo === l.zone)) return toast(`«${l.name}»: выберите ларь-получатель, отличный от источника`, true);
+      out.push({ article: l.article, qty: q, zone: l.zone, direction: l.dir, ...(l.dir === 'zone' ? { zoneTo: l.zoneTo } : {}) });
     }
     if (!out.length) return toast('Не осталось строк. Чтобы убрать документ, удалите его целиком', true);
+    if (new Set(out.map(l => l.direction)).size > 1 && !backendHasLineDirs()) return toast('Разные типы в одном документе требуют обновления скрипта Apps Script (Code.gs 1.7.0). Сначала обновите бэкенд', true);
     const btn = $('[data-act=de-save]'); btn.disabled = true;
-    api('editDoc', { docId: d.id, direction: e.direction, lines: out }).then(r => {
+    api('editDoc', { docId: d.id, direction: out[0].direction, lines: out }).then(r => {
       if (r.stock) { S.stock = r.stock; S.synced = Date.now(); saveCache(); }
       S.dl = null; toast('Документ изменён, остатки пересчитаны'); openDoc(d.id);
       if (r.warnings && r.warnings.length) dialog({ title: 'Внимание', html: r.warnings.map(w => `<p>⚠ ${esc(w)}</p>`).join('') }, [{ label: 'Понятно', value: 1 }]);
@@ -1059,9 +1069,10 @@
       case 'switch-zone': return switchZone();
       case 'docs': return openDocs();
       case 'open-doc': return openDoc(el.dataset.id);
-      case 'de-start': S.de = { direction: S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, art0: l.article, name0: l.name, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render();
+      case 'de-start': S.de = { direction: S.dv.doc.direction === 'mixed' ? '' : S.dv.doc.direction, lines: S.dv.lines.map(l => ({ article: l.article, name: l.name, art0: l.article, name0: l.name, dir: l.direction || S.dv.doc.direction, unit: l.unit, q: fmtQty(l.qty), zone: l.zone, zoneTo: l.zoneTo || '', del: false })) }; S.derr = ''; return render();
       case 'de-cancel': S.de = null; S.derr = ''; return render();
-      case 'de-dir': deSync(); S.de.direction = el.dataset.v; return render();
+      case 'de-dir': deSync(); S.de.direction = el.dataset.v; S.de.lines.forEach(l => { l.dir = el.dataset.v; if (l.dir !== 'zone') l.zoneTo = ''; }); return render();
+      case 'de-ldir': { deSync(); const l = S.de.lines[i]; l.dir = el.dataset.v; if (l.dir !== 'zone') l.zoneTo = ''; return render(); }
       case 'de-item': {
         deSync(); const l = S.de.lines[i];
         return pickItem('Заменить продукт', false, it => {

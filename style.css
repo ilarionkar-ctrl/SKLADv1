@@ -47,6 +47,7 @@ input:focus,select:focus{outline:0;border-color:var(--brand)}
 .seg button.on.in{border-color:var(--in);background:var(--in);color:var(--brand-ink)}
 .seg button.on.out{border-color:var(--out);background:var(--out);color:#fff}
 .seg button.zn{flex-basis:100%;min-height:60px}
+.seg.sm{gap:8px}.seg.sm button{min-height:56px;font-size:15px;border-width:2px}.seg.sm button.zn{min-height:46px}
 .seg button.on.zone{border-color:var(--accent);background:var(--accent);color:#fff}
 .chk{display:flex;align-items:center;gap:12px;font-size:17px}.chk input,.selbox{width:26px;height:26px}
 /* scan */
